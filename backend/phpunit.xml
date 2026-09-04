@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/11.5/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true">
+    <testsuites>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+    <php>
+        <env name="DB_CONNECTION" value="sqlite"/>
+        <env name="DB_DATABASE" value="C:\Users\user\Downloads\New folder (4)\extracted\smart_pharmacy_fixed_v6\backend\database\testing.sqlite"/>
+        <!-- Tests run the checkout lifecycle against the sandbox/simulated gateway. -->
+        <env name="APP_ENV" value="testing"/>
+        <env name="PAYMENT_SIMULATE" value="true"/>
+        <env name="FRONTEND_URL" value="http://localhost:5174"/>
+    </php>
+</phpunit>

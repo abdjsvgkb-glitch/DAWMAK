@@ -1,0 +1,48 @@
+# ─── Dependencies (regenerable) ──────────────────────────────
+node_modules/
+backend/vendor/
+
+# ─── Environment / secrets ───────────────────────────────────
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!.backend/.env.example
+*.env.local
+
+# ─── Databases ───────────────────────────────────────────────
+*.sqlite
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite.bak
+*.sqlite.bak*
+backend/database/*.sqlite
+
+# ─── Logs / runtime ──────────────────────────────────────────
+backend/storage/logs/*
+!backend/storage/logs/.gitkeep
+backend/storage/framework/cache/*
+!backend/storage/framework/cache/.gitkeep
+backend/storage/framework/sessions/*
+!backend/storage/framework/sessions/.gitkeep
+backend/storage/framework/views/*
+!backend/storage/framework/views/.gitkeep
+storage/logs/*
+
+# ─── Test artifacts (Phase 1 Playwright) ─────────────────────
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+frontend/e2e-reports/
+frontend/dist/
+frontend/playwright/.cache/
+
+# ─── OS / IDE / misc ─────────────────────────────────────────
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/
+*.log
