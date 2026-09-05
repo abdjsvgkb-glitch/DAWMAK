@@ -17,27 +17,29 @@ export function startAudit(page, { testInfo, flow }) {
     timings: {},
   }
 
-  page.on('console', (msg) => {
+  const on = page && typeof page.on === 'function' ? page.on.bind(page) : () => {}
+
+  on('console', (msg) => {
     const type = msg.type()
     if (type === 'error' || type === 'warning') {
       audit.console.push({ type, text: msg.text() })
     }
   })
-  page.on('pageerror', (err) => audit.pageErrors.push({ message: String(err?.message || err) }))
-  page.on('requestfailed', (req) => {
+  on('pageerror', (err) => audit.pageErrors.push({ message: String(err?.message || err) }))
+  on('requestfailed', (req) => {
     audit.requestFailures.push({
       method: req.method(),
       url: req.url(),
       error: req.failure()?.errorText || 'failed',
     })
   })
-  page.on('response', (res) => {
+  on('response', (res) => {
     if (res.status() >= 400) {
       audit.httpErrors.push({ status: res.status(), method: res.request().method(), url: res.url() })
     }
   })
-  page.on('dialog', (d) => { audit.dialogs.push(d.message()); d.accept().catch(() => {}) })
-  page.on('popup', (p) => { audit.popups += 1; p.close().catch(() => {}) })
+  on('dialog', (d) => { audit.dialogs.push(d.message()); d.accept().catch(() => {}) })
+  on('popup', (p) => { audit.popups += 1; p.close().catch(() => {}) })
 
   audit.screenshot = async (name) => {
     mkdirSync(PER_TEST_DIR, { recursive: true })

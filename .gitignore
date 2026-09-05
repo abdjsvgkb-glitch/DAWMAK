@@ -46,3 +46,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+# Pre-migration DB snapshot / compiled route cache
+*.preloadbak
+backend/bootstrap/cache/*
+!backend/bootstrap/cache/.gitignore

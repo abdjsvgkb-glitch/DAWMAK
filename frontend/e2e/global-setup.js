@@ -1,15 +1,27 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { randomBytes } from 'node:crypto'
 
 const API = process.env.PW_API_URL || 'http://127.0.0.1:8000'
+
+function requireEnv(name) {
+  const v = process.env[name]
+  if (!v) throw new Error(`Missing env ${name} - credentials must come from the environment, never a file.`)
+  return v
+}
+
+// Intentional: no hard-coded defaults. Passwords come from the environment only.
 const ADMIN = {
-  email: process.env.PW_ADMIN_EMAIL || 'admin@example.com',
-  password: process.env.PW_ADMIN_PASSWORD || 'password',
+  email: requireEnv('PW_ADMIN_EMAIL'),
+  password: requireEnv('PW_ADMIN_PASSWORD'),
 }
 const SUPPLIER = {
-  email: process.env.PW_SUPPLIER_EMAIL || 'supplier@example.com',
-  password: process.env.PW_SUPPLIER_PASSWORD || 'password',
+  email: process.env.PW_SUPPLIER_EMAIL || requireEnv('PW_ADMIN_EMAIL'),
+  password: process.env.PW_SUPPLIER_PASSWORD || requireEnv('PW_ADMIN_PASSWORD'),
 }
+
+// One random strong password shared by every self-registered QA account (secure, non-repeating).
+const PASSWORD = randomBytes(16).toString('base64url') + 'A1!'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -28,13 +40,12 @@ async function apiCall(method, pathName, { token, body } = {}) {
 
 async function createAccount(stamp, key, name, role) {
   const email = `audit.${key}.${stamp}@dawmak-audit.test`
-  const password = 'Audit-pass-123!'
   const r = await apiCall('POST', '/register', {
-    body: { name, email, password, password_confirmation: password, role },
+    body: { name, email, password: PASSWORD, password_confirmation: PASSWORD, role },
   })
   if (!r.ok) throw new Error(`register ${key} failed: ${r.status} ${JSON.stringify(r.data)}`)
   return {
-    key, name, email, password, role,
+    key, name, email, password: PASSWORD, role,
     id: r.data.user.id,
     token: r.data.token,
   }
@@ -72,6 +83,7 @@ export default async function globalSetup() {
   const pharmacyB = await createAccount(stamp, 'pb', 'Audit Pharmacy B', 'pharmacy')
   const drugStore = await createAccount(stamp, 'ds', 'Audit Drug Store', 'drug_store')
   const store = await createAccount(stamp, 'st', 'Audit Store', 'store')
+  const limitPharmacy = await createAccount(stamp, 'lim', 'Audit Limit Pharmacy', 'pharmacy')
 
   // 2) Admin + supplier come from the seeded DB (cannot be self-registered)
   const admin = await loginAs(ADMIN)
@@ -160,9 +172,13 @@ export default async function globalSetup() {
   const out = {
     backendApi: `${API}/api`,
     stamp,
-    accounts: { pharmacyA, pharmacyB, drugStore, store, admin, supplier },
+    accounts: { pharmacyA, pharmacyB, drugStore, store, admin, supplier, limitPharmacy },
     seeded,
   }
+  out.accounts.productA = { id: prodA.id, barcode: prodA.barcode, name: prodA.name }
+  out.accounts.productB = { id: prodB.id, barcode: prodB.barcode, name: prodB.name }
+  out.accounts.productDS = { id: prodD.id, barcode: prodD.barcode, name: prodD.name }
+  out.accounts.warehouseId = seeded.warehouses[0]?.id ?? null
   writeFileSync(path.join('e2e-reports', 'accounts.json'), JSON.stringify(out, null, 2))
   console.log(`[global-setup] ready. accounts: ${Object.keys(out.accounts).join(', ')}`)
   await sleep(300)

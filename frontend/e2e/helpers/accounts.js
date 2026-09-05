@@ -10,7 +10,8 @@ export function loadAccounts() {
 export async function apiRequest(context, method, pathName, { token, body } = {}) {
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
-  const res = await context.request[method.toLowerCase()](`${pathName}`, {
+  const client = context?.request ?? context
+  const res = await client[method.toLowerCase()](`${pathName}`, {
     headers,
     data: body ? JSON.stringify(body) : undefined,
   })
