@@ -29,7 +29,7 @@ test.describe('Flow 1 — Authentication (login / register)', () => {
       await page.getByPlaceholder('example@email.com').fill(email)
       await page.getByPlaceholder('••••••••').fill('Audit-pass-123!')
       await page.getByPlaceholder('أعد كتابة كلمة المرور').fill('Audit-pass-123!')
-      await page.getByRole('button', { name: 'صيدلية', exact: true }).click()
+      await page.getByRole('button', { name: /صيدلية/ }).first().click()
       await page.getByRole('button', { name: 'إنشاء حساب', exact: true }).click()
 
       await page.waitForURL((u) => u.pathname === '/dashboard', { timeout: 25_000 })

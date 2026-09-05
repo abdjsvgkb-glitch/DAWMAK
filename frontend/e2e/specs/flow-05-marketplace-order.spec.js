@@ -3,13 +3,13 @@ import { startAudit } from '../helpers/monitor.js'
 import { loginViaUI } from '../helpers/auth.js'
 import { loadAccounts } from '../helpers/accounts.js'
 
-const { accounts } = loadAccounts()
+const { accounts, stamp } = loadAccounts()
 
 // Flow 5 — Marketplace: a store orders from the drug store listing, then the order
 // appears in the drug store's supplier dashboard as pending.
 test('store places a marketplace order to the drug store', async ({ page }, testInfo) => {
   const audit = startAudit(page, { testInfo, flow: '5-marketplace-order' })
-  const product = `Audit Syrup D ${accounts.stamp}`
+  const product = `Audit Syrup D ${stamp}`
   try {
     await loginViaUI(page, accounts.store.email, accounts.store.password)
     await page.waitForURL((u) => u.pathname === '/marketplace')

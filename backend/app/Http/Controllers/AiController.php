@@ -326,9 +326,9 @@ class AiController extends Controller
 
     private function findRelatedProducts(string $message)
     {
-        $words = collect(preg_split('/\s+/u', $message))
+$words = collect(preg_split('/\s+/u', $message))
             ->map(fn ($word) => trim($word))
-            ->map(fn ($word) => trim($word, " \t\n\r\0\x0B.,،:;؟!?()[]{}"))
+            ->map(fn ($word) => (string) preg_replace('/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/u', '', $word))
             ->filter(fn ($word) => mb_strlen($word) >= 3)
             ->unique()
             ->values();

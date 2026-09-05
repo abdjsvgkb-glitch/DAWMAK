@@ -3,12 +3,12 @@ import { startAudit } from '../helpers/monitor.js'
 import { loginViaUI } from '../helpers/auth.js'
 import { loadAccounts } from '../helpers/accounts.js'
 
-const { accounts } = loadAccounts()
+const { accounts, stamp } = loadAccounts()
 
 // Flow 6 — Drug store POS: sale against the seeded supplier + sales history view.
 test('drug store POS creates a cash sale and records it in sales history', async ({ page }, testInfo) => {
   const audit = startAudit(page, { testInfo, flow: '6-drugstore-pos' })
-  const product = `Audit Syrup D ${accounts.stamp}`
+  const product = `Audit Syrup D ${stamp}`
   try {
     await loginViaUI(page, accounts.drugStore.email, accounts.drugStore.password)
     await page.goto('/pos')

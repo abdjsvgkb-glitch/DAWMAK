@@ -8,7 +8,6 @@ const { accounts } = loadAccounts()
 // Flow 8 — Bonus engine: create a buy-2-get-1 offer on an owned product.
 test('drug store creates a bonus offer through the UI', async ({ page }, testInfo) => {
   const audit = startAudit(page, { testInfo, flow: '8-bonus-engine' })
-  const product = `Audit Syrup D ${accounts.stamp}`
   try {
     await loginViaUI(page, accounts.drugStore.email, accounts.drugStore.password)
     await page.goto('/bonus')
@@ -18,9 +17,22 @@ test('drug store creates a bonus offer through the UI', async ({ page }, testInf
     const modal = page.getByText('عرض مكافأة جديد', { exact: true })
     await expect(modal).toBeVisible()
 
-    // product select holds owned products incl. our seeded syrup
+    // product select holds owned products incl. our seeded syrup (options load async)
     const combobox = page.getByRole('combobox').first()
-    await combobox.selectOption({ label: new RegExp(product) })
+    let optionValue = null
+    await expect
+      .poll(async () => {
+        optionValue = await combobox.locator('option').evaluateAll(
+          (opts, prefix) => {
+            const el = opts.find((o) => (o.textContent ?? '').trim().startsWith(prefix))
+            return el ? el.value : null
+          },
+          'Audit Syrup D'
+        )
+        return optionValue
+      }, { timeout: 15_000 })
+      .not.toBeNull()
+    await combobox.selectOption(optionValue)
 
     await page.getByPlaceholder('مثال: عروض الصيف').fill('عرض ترويجي للتدقيق')
     await page.getByPlaceholder('10').fill('2')

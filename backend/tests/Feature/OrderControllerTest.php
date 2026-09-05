@@ -15,25 +15,22 @@ use Tests\TestCase;
 
 class OrderControllerTest extends TestCase
 {
-    public function test_orders_payment_columns_are_present_after_ensure_helper(): void
+    public function test_orders_payment_columns_are_present(): void
     {
-        $controller = new OrderController();
-        $method = new \ReflectionMethod($controller, 'ensureOrdersPaymentColumns');
-        $method->setAccessible(true);
-        $method->invoke($controller);
-
-        $this->assertTrue(Schema::hasColumn('orders', 'payment_method'));
-        $this->assertTrue(Schema::hasColumn('orders', 'amount_paid'));
-        $this->assertTrue(Schema::hasColumn('orders', 'due_amount'));
-        $this->assertTrue(Schema::hasColumn('orders', 'change_due'));
+        foreach (['payment_method', 'amount_paid', 'due_amount', 'change_due'] as $column) {
+            $this->assertTrue(Schema::hasColumn('orders', $column), "orders.{$column} is missing");
+        }
     }
 
     public function test_orders_can_store_selected_supplier_and_delivery_method(): void
     {
+        $pharmacy = User::create(['name' => 'Pharmacy A', 'email' => 'pa-' . uniqid() . '@example.com', 'password' => 'secret1234', 'role' => 'pharmacy']);
+        $supplier = User::create(['name' => 'Supplier A', 'email' => 'sa-' . uniqid() . '@example.com', 'password' => 'secret1234', 'role' => 'supplier']);
+
         DB::table('orders')->insert([
-            'pharmacy_id' => 1,
-            'drug_store_id' => 1,
-            'supplier_id' => 2,
+            'pharmacy_id' => $pharmacy->id,
+            'drug_store_id' => $pharmacy->id,
+            'supplier_id' => $supplier->id,
             'total_amount' => 50,
             'status' => 'pending',
             'delivery_method' => 'pickup',
@@ -44,7 +41,7 @@ class OrderControllerTest extends TestCase
         $order = DB::table('orders')->latest('id')->first();
 
         $this->assertNotNull($order);
-        $this->assertSame(2, (int) $order->supplier_id);
+        $this->assertSame($supplier->id, (int) $order->supplier_id);
         $this->assertSame('pickup', $order->delivery_method);
     }
 

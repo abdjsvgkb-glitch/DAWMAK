@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\InventoryBatch;
+use App\Models\Plan;
 use App\Models\Product;
+use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -20,6 +22,25 @@ class OrderSupplierAssignmentTest extends TestCase
             'email' => 'pharmacy-test@example.com',
             'password' => Hash::make('password'),
             'role' => 'pharmacy',
+        ]);
+
+        $plan = Plan::create([
+            'name' => 'أساسية',
+            'slug' => 'basic',
+            'price' => 5,
+            'monthly_price' => 5,
+            'duration_days' => 30,
+            'max_products' => 1000,
+            'max_users' => 10,
+            'is_active' => true,
+        ]);
+
+        Subscription::create([
+            'user_id' => $pharmacy->id,
+            'plan_id' => $plan->id,
+            'starts_at' => now()->subDay()->toDateString(),
+            'ends_at' => now()->addMonth()->toDateString(),
+            'status' => 'active',
         ]);
         $supplier = User::create([
             'name' => 'Supplier Test',

@@ -3,13 +3,13 @@ import { startAudit } from '../helpers/monitor.js'
 import { loginViaUI } from '../helpers/auth.js'
 import { loadAccounts, apiRequest } from '../helpers/accounts.js'
 
-const { accounts } = loadAccounts()
+const { accounts, seeded } = loadAccounts()
 
 // Flow 7 — Supplier order acceptance: a fresh order is pushed to the seeded supplier,
 // who accepts it from the supplier dashboard.
 test('supplier receives and accepts an order', async ({ page }, testInfo) => {
   const audit = startAudit(page, { testInfo, flow: '7-supplier-orders' })
-  const product = accounts.seeded.drugStoreProducts[0]
+  const product = seeded.drugStoreProducts[0]
   try {
     // 1) drug store creates an order routed to the seeded supplier (state change is inside
     //    dedicated test accounts only)

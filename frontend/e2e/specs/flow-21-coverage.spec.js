@@ -2,9 +2,9 @@ import { test, expect } from '@playwright/test'
 import { mkdirSync, appendFileSync } from 'node:fs'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
-import { DatabaseSync } from 'node:sqlite'
 import { loginViaUI } from '../helpers/auth.js'
 import { loadAccounts, apiRequest } from '../helpers/accounts.js'
+import { q, oneQ, run } from '../helpers/db.js'
 
 const __cfg = loadAccounts()
 const { accounts } = __cfg
@@ -16,29 +16,9 @@ mkdirSync(shots, { recursive: true })
 const record = (file, obj) => appendFileSync(path.join(proofs, file), JSON.stringify(obj) + '\n')
 const stamp = Date.now().toString(36)
 
-const DB = path.resolve(process.cwd(), '..', 'backend', 'database', 'database.sqlite')
-const db = () => new DatabaseSync(DB, { readOnly: true })
-const q = (sql, ...p) => {
-  const d = db()
-  try {
-    const st = d.prepare(sql)
-    return p.length ? st.all(...p) : st.all()
-  } finally {
-    d.close()
-  }
-}
-const oneQ = (sql, ...p) => {
-  const d = db()
-  try {
-    const st = d.prepare(sql)
-    return p.length ? st.get(...p) : st.get()
-  } finally {
-    d.close()
-  }
-}
 const productCount = (userId) => {
   const r = oneQ('SELECT COUNT(*) c FROM products WHERE user_id = ?1', userId)
-  return r.c
+  return r ? r.c : 0
 }
 const paymentRow = (id) => oneQ('SELECT * FROM payments WHERE id = ?1', id)
 
@@ -386,11 +366,13 @@ test('INC/F: impersonation guarded by role; impersonation token cannot reach sup
   const suppEmail = `supp.${stamp}@dawmak-audit.test`
   const suppPass = 'QaPass123!'
   const hash = execSync(`php -r "echo password_hash('${suppPass}', PASSWORD_BCRYPT);"`, { encoding: 'utf8' }).trim()
-  const d = new DatabaseSync(DB)
-  const ins = d.prepare('INSERT INTO users (name, email, password, role, created_at, updated_at) VALUES (?,?,?,?, datetime(\'now\'), datetime(\'now\'))')
-  const info = ins.run(`Support QA ${stamp}`, suppEmail, hash, 'support_admin')
-  d.close()
-  const suppId = Number(info.lastInsertRowid)
+  const suppId = run(
+    'INSERT INTO users (name, email, password, role, created_at, updated_at) VALUES (?,?,?,?, datetime(\'now\'), datetime(\'now\'))',
+    `Support QA ${stamp}`,
+    suppEmail,
+    hash,
+    'support_admin'
+  )
 
   const suppLogin = await apiRequest(request, 'POST', `${api}/login`, { body: { email: suppEmail, password: suppPass } })
   const suppToken = suppLogin.data?.token

@@ -3,12 +3,12 @@ import { startAudit } from '../helpers/monitor.js'
 import { loginViaUI } from '../helpers/auth.js'
 import { loadAccounts } from '../helpers/accounts.js'
 
-const { accounts } = loadAccounts()
+const { accounts, stamp } = loadAccounts()
 
 // Flow 4 — Pharmacy POS: search, add to cart, cash checkout.
 test('pharmacy POS: search product, complete a cash sale', async ({ page }, testInfo) => {
   const audit = startAudit(page, { testInfo, flow: '4-pharmacy-pos' })
-  const product = `Audit Capsule A ${accounts.stamp}`
+  const product = `Audit Capsule A ${stamp}`
   try {
     await loginViaUI(page, accounts.pharmacyA.email, accounts.pharmacyA.password)
     await page.goto('/pharmacy/pos')

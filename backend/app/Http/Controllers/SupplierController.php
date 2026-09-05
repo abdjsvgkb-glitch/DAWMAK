@@ -72,7 +72,18 @@ class SupplierController extends Controller
                     $subQuery->whereNull('supplier_id')
                         ->whereIn('drug_store_id', $accessibleIds);
                 });
-        })->whereIn('status', ['pending', 'approved', 'accepted', 'preparing', 'completed', 'returned', 'rejected']);
+        })->whereIn('status', $this->supplierVisibleStatuses($user));
+    }
+
+    private function supplierVisibleStatuses(User $user): array
+    {
+        $statuses = ['pending', 'approved', 'accepted', 'preparing', 'completed', 'returned', 'rejected'];
+
+        if (!$this->isWarehouseManager($user)) {
+            $statuses = array_values(array_diff($statuses, ['pending']));
+        }
+
+        return $statuses;
     }
 
     private function findAccessibleOrder(int $id): ?Order
@@ -211,6 +222,9 @@ class SupplierController extends Controller
         $order = $this->findAccessibleOrder($id);
         if (!$order) {
             return response()->json(['message' => 'Unauthorized'], 403);
+        }
+        if ($this->isWarehouseManager($user) && !$order->supplier_id) {
+            return response()->json(['message' => 'يرجى اختيار المجهز قبل قبول الطلبية.'], 422);
         }
         if (!in_array($order->status, ['pending', 'approved'], true)) {
             return response()->json(['message' => 'لا يمكن قبول الطلبية إلا عندما تكون قيد الانتظار أو معتمدة.'], 400);

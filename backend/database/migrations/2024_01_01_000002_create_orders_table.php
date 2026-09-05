@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -12,8 +13,13 @@ return new class extends Migration
             $table->id();
             $table->foreignId('pharmacy_id')->constrained('users')->onDelete('cascade');
             $table->foreignId('drug_store_id')->nullable()->constrained('users')->onDelete('cascade');
-            $table->foreignId('client_id')->nullable()->constrained('clients')->onDelete('set null');
-            $table->foreignId('preparer_id')->nullable()->constrained('preparers')->onDelete('set null');
+            if (DB::getDriverName() === 'pgsql') {
+                $table->foreignId('client_id')->nullable();
+                $table->foreignId('preparer_id')->nullable();
+            } else {
+                $table->foreignId('client_id')->nullable()->constrained('clients')->onDelete('set null');
+                $table->foreignId('preparer_id')->nullable()->constrained('preparers')->onDelete('set null');
+            }
             $table->foreignId('supplier_id')->nullable()->constrained('users')->onDelete('set null');
             $table->foreignId('cashier_id')->nullable()->constrained('users')->onDelete('set null');
             $table->string('customer_name')->nullable();

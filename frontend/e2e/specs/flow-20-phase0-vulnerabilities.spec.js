@@ -67,7 +67,8 @@ test('PHASE-0/A: debt update can be redirected onto another tenant client', asyn
   // =======================
 
   const yAfter = await findClient(request, phB.token, Number(victimId))
-  const wroteForeignBalance = yAfter !== null && yAfter.current_debt === ((yBefore.current_debt ?? 0) + 5000)
+  const wroteForeignBalance = yAfter !== null &&
+    Number(yAfter.current_debt) === (Number(yBefore.current_debt ?? 0) + 5000)
 
   record('phase0-debt-hijack.jsonl', {
     stamp, test: 'PHASE-0/A debt update cross-tenant client redirect',
@@ -81,8 +82,11 @@ test('PHASE-0/A: debt update can be redirected onto another tenant client', asyn
   })
 
   await expect
-    .poll(async () => (await findClient(request, phB.token, Number(victimId)))?.current_debt ?? null, { timeout: 10_000 })
-    .toBe((yBefore.current_debt ?? 0) + 5000)
+    .poll(async () => {
+      const c = await findClient(request, phB.token, Number(victimId))
+      return c ? Number(c.current_debt) : null
+    }, { timeout: 10_000 })
+    .toBe(Number(yBefore.current_debt ?? 0) + 5000)
 
   // Visual proof: the victim tenant's debt page displays the tampered balance.
   try {
