@@ -1,9 +1,11 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\OtpController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ImageOrderController;
+use App\Http\Controllers\SmartScanController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\MarketplaceListingController;
 use App\Http\Controllers\ClientController;
@@ -39,8 +41,13 @@ use App\Http\Controllers\AdminPortalController;
 use App\Http\Controllers\PaymentController;
 use Illuminate\Support\Facades\Route;
 
-Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:50,1440');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
+Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1');
+Route::get('/auth/verify-phone/status', [OtpController::class, 'status']);
+Route::post('/auth/verify-phone/request', [OtpController::class, 'requestCode'])->middleware('throttle:20,1');
+Route::post('/auth/verify-phone/confirm', [OtpController::class, 'confirmCode'])->middleware('throttle:20,1');
 
 // Payment provider webhook/callback — PUBLIC (the gateway calls us, no auth).
 // Status is always re-verified server-side against the provider.
@@ -65,7 +72,7 @@ Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
 
     Route::get('/subscription/plans', [SubscriptionController::class, 'plans']);
     Route::get('/subscription/my', [SubscriptionController::class, 'my']);
-    Route::post('/subscription/activate', [SubscriptionController::class, 'activate']);
+    Route::post('/subscription/activate', [SubscriptionController::class, 'activate'])->middleware('throttle:10,1');
 
     Route::post('/payment/checkout', [PaymentController::class, 'createCheckout']);
     Route::post('/payment/manual', [PaymentController::class, 'manualRequest']);
@@ -109,18 +116,23 @@ Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
         Route::post('/admin/users/{id}/toggle-suspend', [AdminController::class, 'toggleSuspend']);
     });
 
-    Route::middleware('subscription.active')->group(function () {
+    // Support and notification access stay available even when a plan expires.
+    Route::middleware('staff.owner')->group(function () {
+        Route::get('/notifications', [NotificationController::class, 'index']);
+        Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
+        Route::post('/notifications/mark-all-read', [NotificationController::class, 'markAllRead']);
+        Route::patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
+        Route::delete('/notifications/{id}', [NotificationController::class, 'destroy']);
+        Route::get('/support/messages', [SupportController::class, 'index']);
+        Route::post('/support/messages', [SupportController::class, 'store']);
+    });
+
+    Route::middleware(['staff.owner', 'subscription.active'])->group(function () {
         Route::post('/import/parse', [ImportController::class, 'parse']);
-        Route::post('/import/execute', [ImportController::class, 'execute']);
+        Route::post('/import/execute', [ImportController::class, 'execute'])->middleware('limit:products');
     
         Route::get('/settings/usd-rate', [SettingsController::class, 'getUsdRate']);
         Route::post('/settings/usd-rate', [SettingsController::class, 'setUsdRate']);
-    
-    Route::get('/notifications', [NotificationController::class, 'index']);
-    Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
-    Route::post('/notifications/mark-all-read', [NotificationController::class, 'markAllRead']);
-    Route::patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
-    Route::delete('/notifications/{id}', [NotificationController::class, 'destroy']);
     
     Route::get('/suppliers', [AdminController::class, 'getSuppliers']);
     
@@ -162,13 +174,11 @@ Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
     
     Route::post('/image-order/upload', [ImageOrderController::class, 'uploadAndExtract'])->middleware('feature:ocr');
     Route::post('/ocr', [ImageOrderController::class, 'ocr'])->middleware('feature:ocr');
+    Route::post('/smart-scan', [ImageOrderController::class, 'smartScan'])->middleware('feature:ocr');
 
     Route::get('/ratings', [RatingController::class, 'index']);
     Route::post('/ratings', [RatingController::class, 'store']);
     Route::get('/ratings/drug-store/{drugStoreId}', [RatingController::class, 'forDrugStore']);
-
-    Route::get('/support/messages', [SupportController::class, 'index']);
-    Route::post('/support/messages', [SupportController::class, 'store']);
 
     Route::post('/supplier/update-location', [LocationController::class, 'updateLocation']);
     Route::get('/suppliers/locations', [LocationController::class, 'locations']);
@@ -276,6 +286,7 @@ Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
     Route::middleware('feature:staff')->group(function () {
         Route::post('/admin/users', [AdminController::class, 'createUser'])->middleware('limit:users');
         Route::get('/admin/users', [AdminController::class, 'getUsers']);
+        Route::put('/admin/users/{id}/permissions', [AdminController::class, 'setStaffPermissions']);
         Route::delete('/admin/users/{id}', [AdminController::class, 'deleteUser']);
         Route::post('/admin/users/upgrade-role', [AdminController::class, 'upgradeUserRole']);
         Route::post('/admin/tasks', [AdminController::class, 'assignTask']);
@@ -312,7 +323,7 @@ Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
         Route::get('/pharmacy/inventory/{productId}/batches', [PharmacyInventoryController::class, 'batches']);
         Route::get('/pharmacy/search', [PharmacyInventoryController::class, 'quickSearch']);
         Route::post('/pharmacy/inventory/add', [PharmacyInventoryController::class, 'addToInventory']);
-        Route::post('/pharmacy/inventory/add-from-image', [PharmacyInventoryController::class, 'addFromImage'])->middleware('feature:ocr');
+        Route::post('/pharmacy/inventory/add-from-image', [PharmacyInventoryController::class, 'addFromImage'])->middleware('feature:ocr')->middleware('limit:products');
 
         Route::middleware('feature:pos')->group(function () {
             Route::get('/pharmacy/pos/inventory', [PharmacyPosController::class, 'getInventory']);
@@ -327,6 +338,21 @@ Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
             Route::get('/pharmacy/reports/sales', [PharmacyReportsController::class, 'sales']);
             Route::get('/pharmacy/reports/inventory', [PharmacyReportsController::class, 'inventory']);
         });
+
+    });
+
+    // Smart Scan is available to both pharmacy and drug-store accounts.
+    Route::middleware('smart-scan.role')->group(function () {
+        Route::get('/pharmacy/smart-scan/barcode/{barcode}', [SmartScanController::class, 'identifyBarcode'])
+            ->where('barcode', '[A-Za-z0-9._-]+');
+        Route::post('/pharmacy/smart-scan/analyze', [SmartScanController::class, 'analyze'])->middleware('feature:ocr');
+        Route::post('/pharmacy/smart-scan/{id}/draft', [SmartScanController::class, 'saveDraft'])->whereNumber('id')->middleware('feature:ocr');
+        Route::post('/pharmacy/smart-scan/{id}/confirm', [SmartScanController::class, 'confirm'])->whereNumber('id')->middleware('feature:ocr');
+        Route::post('/pharmacy/smart-scan/{id}/cancel', [SmartScanController::class, 'cancel'])->whereNumber('id');
+        Route::get('/pharmacy/smart-scan/history', [SmartScanController::class, 'history']);
+        Route::get('/pharmacy/smart-scan/{id}', [SmartScanController::class, 'show'])->whereNumber('id');
+        Route::get('/pharmacy/smart-scan/{id}/sell-plan', [SmartScanController::class, 'sellPlan'])->whereNumber('id');
+        Route::post('/pharmacy/smart-scan/{id}/sell', [SmartScanController::class, 'sell'])->whereNumber('id')->middleware('feature:ocr');
     });
 
     // ─── Super Admin Portal (Premium Dashboard) ────────────────────────────
@@ -339,6 +365,8 @@ Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
         // Users
         Route::get('/admin/manage/users', [AdminPortalController::class, 'users']);
         Route::get('/admin/manage/users/{id}', [AdminPortalController::class, 'userShow']);
+        Route::get('/admin/manage/support', [AdminPortalController::class, 'supportMessages']);
+        Route::post('/admin/manage/support/{id}/reply', [AdminPortalController::class, 'replySupportMessage'])->whereNumber('id');
         Route::middleware('super.admin')->group(function () {
             Route::post('/admin/manage/users/{id}/suspend', [AdminPortalController::class, 'userSuspend']);
             Route::post('/admin/manage/users/{id}/extend', [AdminPortalController::class, 'userExtend']);
@@ -360,6 +388,7 @@ Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
             Route::get('/admin/manage/payments', [AdminPortalController::class, 'payments']);
             Route::post('/admin/manage/payments', [AdminPortalController::class, 'storePayment']);
             Route::post('/admin/manage/payments/{id}/decision', [AdminPortalController::class, 'paymentDecision']);
+            Route::post('/admin/manage/notifications', [AdminPortalController::class, 'sendNotification']);
 
             // Upgrade requests
             Route::get('/admin/manage/upgrade-requests', [AdminPortalController::class, 'upgradeRequests']);
@@ -386,8 +415,30 @@ Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
         });
 
         // Read-only for all admins (incl. support)
-        Route::get('/admin/manage/audit-log', [AdminPortalController::class, 'auditLog']);
+        Route::get('/admin/manage/audit-log', [AdminPortalController::class, 'auditLog'])->middleware('super.admin');
         Route::get('/admin/manage/notifications', [AdminPortalController::class, 'adminNotifications']);
     });
     });
 });
+
+Route::middleware(['auth:sanctum', 'user.active', 'staff.owner', 'subscription.active', 'pharmacy.role'])
+    ->get('/pharmacy/alerts', function (\Illuminate\Http\Request $request) {
+        $stock = \App\Models\PharmacyInventory::with('product')->where('pharmacy_id', $request->user()->id)->get();
+
+        $expiring = $stock->filter(fn ($i) => $i->stock_quantity > 0 && $i->expiry_date && $i->expiry_date->lte(now()->addDays(90)))
+            ->map(fn ($i) => ['name' => $i->product?->name, 'quantity' => $i->stock_quantity, 'expiry' => $i->expiry_date->format('Y-m-d')])
+            ->sortBy('expiry')->values();
+
+        $low = $stock->groupBy('product_id')->filter(fn ($g) => $g->sum('stock_quantity') <= 10)->map(function ($g) {
+            $p = $g->first()->product;
+            $alternatives = !$p?->scientific_name ? collect() : \App\Models\MarketplaceListing::with('product')
+                ->where('quantity_for_sale', '>', 0)
+                ->whereHas('product', fn ($q) => $q->where('scientific_name', $p->scientific_name))
+                ->limit(5)->get()
+                ->map(fn ($l) => ['name' => $l->product->name, 'price' => $l->marketplace_price]);
+
+            return ['name' => $p?->name, 'quantity' => $g->sum('stock_quantity'), 'alternatives' => $alternatives];
+        })->values();
+
+        return response()->json(compact('expiring', 'low'));
+    });

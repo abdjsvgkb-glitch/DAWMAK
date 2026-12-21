@@ -68,6 +68,17 @@ class OrderController extends Controller
         return in_array($user->role, ['supplier', 'drug_store'], true);
     }
 
+    /** Seller side = the supplier's owner account, its staff, or an admin. */
+    private function isSellerSide(User $user, $sellerId): bool
+    {
+        if (\App\Services\AdminAuthorization::isFullAdmin($user)) {
+            return true;
+        }
+        $seller = User::find($sellerId);
+
+        return $seller && (int) ($user->parent_id ?: $user->id) === (int) ($seller->parent_id ?: $seller->id);
+    }
+
     public function returnOrder(Request $request, $id)
     {
         $order = Order::findOrFail($id);
@@ -173,19 +184,28 @@ class OrderController extends Controller
             'amount_paid' => 'nullable|numeric|min:0',
         ]);
         
+        $changesMoney = isset($validated['discount_percent']) || isset($validated['amount_paid']) || isset($validated['payment_method']);
+        if ($changesMoney && !$this->isSellerSide(Auth::user(), $order->drug_store_id ?: $order->supplier_id)) {
+            return response()->json(['message' => 'تعديل الخصم أو الدفع من صلاحية المجهز فقط.'], 403);
+        }
+
         // Recalculate amounts if discount or payment changed
         if (isset($validated['discount_percent']) || isset($validated['amount_paid']) || isset($validated['payment_method'])) {
-            $discountPercent = $validated['discount_percent'] ?? 0;
+            $oldDiscount = (float) $order->discount_percent;
+            $discountPercent = (float) ($validated['discount_percent'] ?? $oldDiscount);
+            $newPrices = [];
             $amountPaid = floatval($validated['amount_paid'] ?? $order->amount_paid);
             $paymentMethod = $validated['payment_method'] ?? $order->payment_method;
             
             // Recalculate total with new discount
             $subtotal = 0;
             foreach ($order->orderItems as $item) {
-                $itemPrice = $item->price;
-                if ($discountPercent > 0) {
-                    $itemPrice = $itemPrice * (100 - $discountPercent) / 100;
-                }
+                // item->price already includes the old discount: undo it first.
+                $base = $oldDiscount < 100
+                    ? $item->price * 100 / (100 - $oldDiscount)
+                    : (float) ($item->product->price ?? 0);
+                $itemPrice = $item->is_bonus ? 0 : round($base * (100 - $discountPercent) / 100, 2);
+                $newPrices[$item->id] = $itemPrice;
                 $subtotal += $itemPrice * $item->quantity;
             }
             
@@ -215,6 +235,10 @@ class OrderController extends Controller
                 }
             }
             
+            foreach ($order->orderItems as $item) {
+                $item->update(['price' => $newPrices[$item->id]]);
+            }
+
             $order->update(array_merge(
                 $validated,
                 [
@@ -290,6 +314,21 @@ class OrderController extends Controller
             }
         }
 
+        // Money fields are only trusted from the seller side.
+        $sellerId = $request->input('drug_store_id') ?: $supplierId;
+        $isSeller = $this->isSellerSide(Auth::user(), $sellerId);
+
+        if (!$isSeller && ($request->client_id || $paymentMethod !== 'cash' || (float) $request->input('discount_percent', 0) > 0)) {
+            return response()->json(['message' => 'الخصم والآجل وحساب العميل من صلاحية المجهز فقط.'], 403);
+        }
+
+        if ($request->client_id) {
+            $client = Client::findOrFail($request->client_id);
+            if (!$this->isSellerSide(User::findOrFail($client->user_id), $sellerId)) {
+                return response()->json(['message' => 'العميل المحدد لا يتبع هذا المجهز.'], 403);
+            }
+        }
+
         DB::beginTransaction();
 
         try {
@@ -331,6 +370,14 @@ class OrderController extends Controller
                     $drugStoreId = $product->user_id;
                 }
 
+                if ((int) $product->user_id !== (int) $drugStoreId) {
+                    throw new \Exception('المنتج المحدد («' . $product->name . '») لا يتبع المجهز المختار.');
+                }
+
+                if (!$isSeller && !$listing) {
+                    throw new \Exception('المنتج «' . $product->name . '» غير معروض في السوق.');
+                }
+
                 $remainingQty = $item['quantity'];
                 $itemWarehouseId = $item['warehouse_id'] ?? null;
                 if ($itemWarehouseId) {
@@ -353,7 +400,10 @@ class OrderController extends Controller
                     throw new \Exception("Insufficient stock for product: {$product->name}");
                 }
 
-                $itemPrice = isset($item['price']) ? floatval($item['price']) : $product->price;
+                $dbPrice = $listing
+                    ? (float) $listing->marketplace_price * (100 - (float) ($listing->discount_percent ?? 0)) / 100
+                    : (float) $product->price;
+                $itemPrice = ($isSeller && isset($item['price'])) ? floatval($item['price']) : $dbPrice;
 
                 if ($orderDiscount > 0) {
                     $itemPrice = $itemPrice * (100 - $orderDiscount) / 100;
@@ -410,6 +460,16 @@ class OrderController extends Controller
                     // purchased deduction.
                     $this->bonusService->syncProductQuantity($product);
                 }
+            }
+
+            $totalAmount = round($totalAmount, 2);
+
+            // A buyer cannot declare how much was paid.
+            if (!$isSeller) {
+                if ($amountPaid !== null && $amountPaid < $totalAmount - 0.01) {
+                    throw new \Exception('تغير سعر أحد المنتجات، حدّث الصفحة وأعد الطلب.');
+                }
+                $amountPaid = $totalAmount;
             }
 
             if ($amountPaid === null) {

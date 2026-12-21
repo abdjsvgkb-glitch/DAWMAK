@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import axios from '../axios'
+import { fmtIQD } from '../utils/money'
 
 function Dashboard({ user }) {
   const [products, setProducts] = useState([])
@@ -145,7 +146,7 @@ function Dashboard({ user }) {
   const roleLabel = (role) => {
     const map = {
       admin: 'مدير',
-      drug_store: 'صيدلية',
+      drug_store: 'مذخر',
       supplier: 'مورد',
       pharmacy: 'صيدلية',
       cashier: 'أمين صندوق',
@@ -156,7 +157,7 @@ function Dashboard({ user }) {
   }
 
   return (
-    <div className="min-h-screen p-4 lg:p-6" dir="rtl">
+    <div className="min-h-screen p-3 sm:p-4 lg:p-6" dir="rtl">
       <div className="max-w-7xl mx-auto space-y-6 lg:space-y-8">
 
         {/* ===== Top: greeting + store name + date + status ===== */}
@@ -166,7 +167,7 @@ function Dashboard({ user }) {
               {user?.name?.[0] || user?.email?.[0] || 'د'}
             </div>
             <div className="min-w-0">
-              <h1 className="text-2xl lg:text-3xl font-black text-gray-900 dark:text-gray-100 leading-tight truncate">
+              <h1 className="text-xl sm:text-2xl lg:text-3xl font-black text-gray-900 dark:text-gray-100 leading-tight truncate">
                 أهلاً، {user?.name || 'مستخدم'}
               </h1>
               <p className="text-sm text-gray-500 dark:text-gray-400 truncate">
@@ -226,8 +227,8 @@ function Dashboard({ user }) {
           <div>
             <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-4">نظرة عامة</h2>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="card card-pad">
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="card p-3 sm:p-5">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-11 h-11 rounded-xl bg-accent-100 text-accent-600 dark:bg-accent-900/40 dark:text-accent-300 flex items-center justify-center">
                   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -236,13 +237,13 @@ function Dashboard({ user }) {
                 </div>
                 <h3 className="text-sm font-bold text-gray-500 dark:text-gray-400">إجمالي المنتجات</h3>
               </div>
-              <p className="text-3xl font-black text-gray-900 dark:text-gray-100">{totalProducts}</p>
+              <p className="text-2xl font-black text-gray-900 dark:text-gray-100">{totalProducts}</p>
               {lowStock.length > 0 && (
                 <p className="text-xs text-amber-600 dark:text-amber-300 font-bold mt-1">{lowStock.length} في نقص مخزون</p>
               )}
             </div>
 
-            <div className="card card-pad">
+            <div className="card p-3 sm:p-5">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-11 h-11 rounded-xl bg-success-100 text-success-600 dark:bg-success-900/40 dark:text-success-300 flex items-center justify-center">
                   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -251,13 +252,13 @@ function Dashboard({ user }) {
                 </div>
                 <h3 className="text-sm font-bold text-gray-500 dark:text-gray-400">إجمالي الطلبات</h3>
               </div>
-              <p className="text-3xl font-black text-gray-900 dark:text-gray-100">{totalOrders}</p>
+              <p className="text-2xl font-black text-gray-900 dark:text-gray-100">{totalOrders}</p>
               {todayOrders.length > 0 && (
                 <p className="text-xs text-success-600 dark:text-success-300 font-bold mt-1">{todayOrders.length} جديد اليوم</p>
               )}
             </div>
 
-            <div className="card card-pad">
+            <div className="card p-3 sm:p-5">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-11 h-11 rounded-xl bg-accent-100 text-accent-600 dark:bg-accent-900/40 dark:text-accent-300 flex items-center justify-center">
                   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -266,11 +267,11 @@ function Dashboard({ user }) {
                 </div>
                 <h3 className="text-sm font-bold text-gray-500 dark:text-gray-400">إجمالي العملاء</h3>
               </div>
-              <p className="text-3xl font-black text-gray-900 dark:text-gray-100">{totalClients}</p>
+              <p className="text-2xl font-black text-gray-900 dark:text-gray-100">{totalClients}</p>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">عملاء مسجلون في النظام</p>
             </div>
 
-            <div className="card card-pad">
+            <div className="card p-3 sm:p-5">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-11 h-11 rounded-xl bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300 flex items-center justify-center">
                   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -279,7 +280,7 @@ function Dashboard({ user }) {
                 </div>
                 <h3 className="text-sm font-bold text-gray-500 dark:text-gray-400">إجمالي الديون</h3>
               </div>
-              <p className="text-3xl font-black text-red-600 dark:text-red-400">{totalDebts.toFixed(2)} $</p>
+              <p className="text-xl sm:text-2xl font-black text-red-600 dark:text-red-400">{fmtIQD(totalDebts)}</p>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">ديون مستحقة على العملاء</p>
             </div>
           </div>
@@ -302,7 +303,7 @@ function Dashboard({ user }) {
                   <p className="text-gray-900 dark:text-gray-100 font-semibold text-sm mb-2 truncate">{order.client?.name || order.pharmacy?.name || 'غير معروف'}</p>
                   <div className="flex justify-between items-center">
                     <span className="text-xs text-gray-400 dark:text-gray-500">{order.created_at ? new Date(order.created_at).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
-                    <span className="text-accent-600 dark:text-accent-300 font-black text-sm">{parseFloat(order.total_amount || 0).toFixed(2)} $</span>
+                    <span className="text-accent-600 dark:text-accent-300 font-black text-sm">{fmtIQD(order.total_amount)}</span>
                   </div>
                 </div>
               ))}
@@ -422,7 +423,7 @@ function Dashboard({ user }) {
                         </td>
                         <td className="font-semibold text-gray-900 dark:text-gray-100">{order.client?.name || order.pharmacy?.name || 'غير معروف'}</td>
                         <td>{statusBadge(order.status)}</td>
-                        <td className="text-accent-600 dark:text-accent-300 font-black">{parseFloat(order.total_amount || 0).toFixed(2)} $</td>
+                        <td className="text-accent-600 dark:text-accent-300 font-black">{fmtIQD(order.total_amount)}</td>
                         <td className="text-gray-400 dark:text-gray-500 text-sm">{order.created_at ? new Date(order.created_at).toLocaleDateString('ar') : '—'}</td>
                       </tr>
                     ))

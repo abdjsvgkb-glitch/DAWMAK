@@ -13,6 +13,7 @@ class User extends Authenticatable
     use HasFactory, Notifiable, HasApiTokens;
 
     protected $fillable = [
+        'permissions',
         'name',
         'email',
         'password',
@@ -21,6 +22,7 @@ class User extends Authenticatable
         'parent_id',
         'phone',
         'store_name',
+        'business_address',
         'store_color',
         'min_order_amount',
         'store_banner_url',
@@ -37,9 +39,13 @@ class User extends Authenticatable
     ];
 
     protected $casts = [
+        'permissions' => 'array',
         'email_verified_at' => 'datetime',
         'last_login' => 'datetime',
         'password' => 'hashed',
+        'min_order_amount' => 'float',
+        'location_lat' => 'float',
+        'location_lng' => 'float',
     ];
 
     public function products()
@@ -95,6 +101,14 @@ class User extends Authenticatable
     public function isSuspended()
     {
         return $this->suspended_at !== null;
+    }
+
+    /** Staff (cashier/worker) use their employer's subscription and plan. */
+    public function subscriptionOwner(): User
+    {
+        return in_array($this->role, ['cashier', 'worker'], true) && $this->parent_id && $this->parent
+            ? $this->parent
+            : $this;
     }
 
     public function parent()

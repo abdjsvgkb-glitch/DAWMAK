@@ -14,6 +14,7 @@ const STATUS = [
 const PAY_BADGE = {
   pending: 'badge-warning', paid: 'badge-success', rejected: 'badge-danger', refunded: 'badge-neutral',
 }
+const PAY_LABEL = { pending: 'بانتظار الدفع', paid: 'مدفوع', rejected: 'مرفوض', refunded: 'مسترجع' }
 
 export default function AdminPayments({ capabilities }) {
   const [rows, setRows] = useState([])
@@ -122,18 +123,17 @@ export default function AdminPayments({ capabilities }) {
                       {p.method === 'manual' ? 'يدوي' : p.method === 'gateway' ? 'بوابة' : p.method}
                       {p.method === 'manual' && p.status === 'pending' && <span className="block text-xs text-amber-600 font-semibold mt-0.5">طلب دفع يدوي</span>}
                     </td>
-                    <td><span className={PAY_BADGE[p.status] || 'badge-neutral'}>{p.status}</span></td>
+                    <td><span className={PAY_BADGE[p.status] || 'badge-neutral'}>{PAY_LABEL[p.status] || p.status}</span></td>
                     <td className="text-sm text-gray-500 whitespace-nowrap">{formatDateTime(p.created_at)}</td>
                     <td>
-                      {canManage && p.status === 'pending' && (
+                      {canManage && p.status === 'pending' && p.method === 'manual' && (
                         <div className="flex gap-2">
                           <button onClick={() => openDecision(p, 'approve')} className="btn-success btn-sm">موافقة</button>
                           <button onClick={() => openDecision(p, 'reject')} className="btn-danger btn-sm">رفض</button>
                         </div>
                       )}
-                      {canManage && p.status === 'paid' && (
-                        <button onClick={() => openDecision(p, 'refund')} className="btn-outline btn-sm">استرجاع</button>
-                      )}
+                      {p.status === 'pending' && p.method === 'gateway' && <span className="text-xs text-gray-500">بانتظار تأكيد مزود الدفع</span>}
+                      {p.status === 'paid' && <span className="text-xs text-gray-500">تم التحقق</span>}
                     </td>
                   </tr>
                 ))}
@@ -150,10 +150,10 @@ export default function AdminPayments({ capabilities }) {
         open={!!decisionTarget}
         onClose={() => { setDecisionTarget(null); setDecision('') }}
         onConfirm={doDecision}
-        title={decision === 'approve' ? 'الموافقة على الدفعة' : decision === 'reject' ? 'رفض الدفعة' : 'استرجاع الدفعة'}
-        message={`تأكيد ${decision === 'approve' ? 'الموافقة على' : decision === 'reject' ? 'رفض' : 'استرجاع'} دفعة ${decisionTarget?.user?.name} بمبلغ ${Number(decisionTarget?.amount || 0).toLocaleString('en-US')} ${decisionTarget?.currency === 'IQD' ? 'د.ع' : '$'}؟`}
-        danger={decision !== 'approve'}
-        confirmLabel={decision === 'approve' ? 'موافقة' : decision === 'reject' ? 'رفض' : 'استرجاع'}
+        title={decision === 'approve' ? 'الموافقة على طلب الدفع' : 'رفض طلب الدفع'}
+        message={`تأكيد ${decision === 'approve' ? 'اعتماد' : 'رفض'} طلب ${decisionTarget?.user?.name} بمبلغ ${Number(decisionTarget?.amount || 0).toLocaleString('en-US')} ${decisionTarget?.currency === 'IQD' ? 'د.ع' : '$'}؟`}
+        danger={decision === 'reject'}
+        confirmLabel={decision === 'approve' ? 'اعتماد وتفعيل' : 'رفض الطلب'}
         loading={acting}
       />
     </div>

@@ -9,6 +9,7 @@ use App\Models\OrderEvent;
 use App\Notifications\AppNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class DebtController extends Controller
 {
@@ -31,43 +32,45 @@ class DebtController extends Controller
             'status' => 'nullable|in:unpaid,partial,paid',
         ]);
 
-        // Tenant isolation: a user may only create a debt against their OWN client.
-        $client = null;
-        if (isset($validated['client_id'])) {
-            $client = Client::where('user_id', Auth::id())->find($validated['client_id']);
-            if (!$client) {
-                return response()->json(['message' => 'العميل غير مملوك لهذا الحساب'], 403);
+        return DB::transaction(function () use ($validated) {
+            // Tenant isolation: a user may only create a debt against their OWN client/order.
+            $client = null;
+            if (isset($validated['client_id'])) {
+                $client = Client::where('user_id', Auth::id())->lockForUpdate()->find($validated['client_id']);
+                if (!$client) {
+                    return response()->json(['message' => 'العميل غير مملوك لهذا الحساب'], 403);
+                }
             }
-        }
+            if (isset($validated['order_id'])) {
+                $ownsOrder = Order::where('user_id', Auth::id())->where('id', $validated['order_id'])->exists();
+                if (!$ownsOrder) {
+                    return response()->json(['message' => 'الطلب غير مملوك لهذا الحساب'], 403);
+                }
+            }
 
-        $debt = Debt::create([
-            'user_id' => Auth::id(),
-            ...$validated
-        ]);
+            $debt = Debt::create([
+                'user_id' => Auth::id(),
+                ...$validated
+            ]);
 
-        // Update client's current_debt if client is provided
-        if ($client) {
-            $client->increment('current_debt', $validated['amount']);
-            $client->increment('balance_due', $validated['amount']);
-        }
+            if ($client) {
+                $client->increment('current_debt', $validated['amount']);
+                $client->increment('balance_due', $validated['amount']);
+            }
 
-        Auth::user()->notify(new AppNotification(
-            'debt_created',
-            'دين جديد',
-            'تم تسجيل دين بقيمة ' . number_format($validated['amount'], 0) . ' د.ع على العميل ' . ($client->name ?? ''),
-            '/debt'
-        ));
+            Auth::user()->notify(new AppNotification(
+                'debt_created',
+                'دين جديد',
+                'تم تسجيل دين بقيمة ' . number_format($validated['amount'], 0) . ' د.ع على العميل ' . ($client->name ?? ''),
+                '/debt'
+            ));
 
-        return response()->json($debt->load(['client', 'order']), 201);
+            return response()->json($debt->load(['client', 'order']), 201);
+        });
     }
 
     public function update(Request $request, $id)
     {
-        $debt = Debt::findOrFail($id);
-        if ($debt->user_id !== Auth::id()) {
-            return response()->json(['message' => 'Unauthorized'], 403);
-        }
-
         $validated = $request->validate([
             'client_id' => 'nullable|exists:clients,id',
             'order_id' => 'nullable|exists:orders,id',
@@ -76,56 +79,72 @@ class DebtController extends Controller
             'status' => 'nullable|in:unpaid,partial,paid',
         ]);
 
-        $oldAmount = $debt->amount;
-        $oldClientId = $debt->client_id;
+        return DB::transaction(function () use ($validated, $id) {
+            $debt = Debt::where('user_id', Auth::id())->lockForUpdate()->find($id);
+            if (!$debt) {
+                return response()->json(['message' => 'Unauthorized'], 403);
+            }
 
-        $debt->update($validated);
+            // Tenant isolation: a new client/order must belong to the caller.
+            if (!empty($validated['client_id'])
+                && !Client::where('user_id', Auth::id())->where('id', $validated['client_id'])->exists()) {
+                return response()->json(['message' => 'العميل غير مملوك لهذا الحساب'], 403);
+            }
+            if (!empty($validated['order_id'])
+                && !Order::where('user_id', Auth::id())->where('id', $validated['order_id'])->exists()) {
+                return response()->json(['message' => 'الطلب غير مملوك لهذا الحساب'], 403);
+            }
 
-        // Update client debts if client changed or amount changed
-        if (isset($validated['client_id']) || isset($validated['amount'])) {
-            $newClientId = $validated['client_id'] ?? $debt->client_id;
-            $newAmount = $validated['amount'] ?? $debt->amount;
+            $oldAmount = (float) $debt->amount;
+            $oldClientId = $debt->client_id;
+            $newClientId = array_key_exists('client_id', $validated) ? $validated['client_id'] : $oldClientId;
+            $newAmount = isset($validated['amount']) ? (float) $validated['amount'] : $oldAmount;
 
-            // Adjust old client
-            if ($oldClientId) {
-                $oldClient = Client::find($oldClientId);
-                if ($oldClient) {
-                    $oldClient->decrement('current_debt', $oldAmount);
-                    $oldClient->decrement('balance_due', $oldAmount);
+            $changed = ($newClientId != $oldClientId) || ($newAmount != $oldAmount);
+
+            if ($changed) {
+                if ($oldClientId) {
+                    $old = Client::where('user_id', Auth::id())->lockForUpdate()->find($oldClientId);
+                    if ($old) {
+                        $old->decrement('current_debt', $oldAmount);
+                        $old->decrement('balance_due', $oldAmount);
+                    }
+                }
+                if ($newClientId) {
+                    $new = Client::where('user_id', Auth::id())->lockForUpdate()->find($newClientId);
+                    if ($new) {
+                        $new->increment('current_debt', $newAmount);
+                        $new->increment('balance_due', $newAmount);
+                    }
                 }
             }
 
-            // Adjust new client
-            if ($newClientId) {
-                $newClient = Client::find($newClientId);
-                if ($newClient) {
-                    $newClient->increment('current_debt', $newAmount);
-                    $newClient->increment('balance_due', $newAmount);
-                }
-            }
-        }
+            $debt->update($validated);
 
-        return response()->json($debt->load(['client', 'order']));
+            return response()->json($debt->load(['client', 'order']));
+        });
     }
 
     public function destroy($id)
     {
-        $debt = Debt::findOrFail($id);
-        if ($debt->user_id !== Auth::id()) {
-            return response()->json(['message' => 'Unauthorized'], 403);
-        }
-
-        // Subtract from client's debt if applicable
-        if ($debt->client_id) {
-            $client = Client::find($debt->client_id);
-            if ($client) {
-                $client->decrement('current_debt', $debt->amount);
-                $client->decrement('balance_due', $debt->amount);
+        return DB::transaction(function () use ($id) {
+            $debt = Debt::where('user_id', Auth::id())->lockForUpdate()->find($id);
+            if (!$debt) {
+                return response()->json(['message' => 'Unauthorized'], 403);
             }
-        }
 
-        $debt->delete();
-        return response()->json(['message' => 'Debt deleted']);
+            if ($debt->client_id) {
+                $client = Client::where('user_id', Auth::id())->lockForUpdate()->find($debt->client_id);
+                if ($client) {
+                    $client->decrement('current_debt', $debt->amount);
+                    $client->decrement('balance_due', $debt->amount);
+                }
+            }
+
+            $debt->delete();
+
+            return response()->json(['message' => 'Debt deleted']);
+        });
     }
 
     public function orderDebts()
@@ -169,52 +188,59 @@ class DebtController extends Controller
             'amount' => 'required|numeric|gt:0',
         ]);
 
-        $order = Order::findOrFail($orderId);
+        return DB::transaction(function () use ($request, $orderId) {
+            $order = Order::lockForUpdate()->findOrFail($orderId);
 
-        if (!in_array((int) Auth::id(), [
-            (int) $order->drug_store_id,
-            (int) $order->pharmacy_id,
-            (int) $order->cashier_id,
-            (int) $order->supplier_id,
-        ], true)) {
-            return response()->json(['message' => 'Unauthorized'], 403);
-        }
-
-        if (in_array($order->status, ['returned', 'rejected', 'cancelled'], true)) {
-            return response()->json(['message' => 'لا يمكن تسجيل دفعة على هذه الفاتورة.'], 400);
-        }
-
-        $pay = (float) $request->input('amount');
-        $currentDue = max(0, (float) $order->due_amount);
-
-        if ($pay > $currentDue) {
-            return response()->json(['message' => 'المبلغ المدفوع أكبر من المتبقي على الفاتورة.'], 422);
-        }
-
-        $paid = max(0, (float) $order->amount_paid) + $pay;
-        $remaining = max(0, $currentDue - $pay);
-
-        if ($order->client_id && $pay > 0) {
-            $client = Client::find($order->client_id);
-            if ($client) {
-                $client->decrement('current_debt', $pay);
-                $client->decrement('balance_due', $pay);
+            $parties = [
+                (int) $order->drug_store_id,
+                (int) $order->pharmacy_id,
+                (int) $order->cashier_id,
+                (int) $order->supplier_id,
+            ];
+            if (!in_array((int) Auth::id(), $parties, true)) {
+                return response()->json(['message' => 'Unauthorized'], 403);
             }
-        }
 
-        $order->update([
-            'amount_paid' => $paid,
-            'due_amount' => $remaining,
-        ]);
+            if (in_array($order->status, ['returned', 'rejected', 'cancelled'], true)) {
+                return response()->json(['message' => 'لا يمكن تسجيل دفعة على هذه الفاتورة.'], 400);
+            }
 
-        OrderEvent::create([
-            'order_id' => $order->id,
-            'user_id' => Auth::id(),
-            'event_type' => 'debt_payment',
-            'note' => 'تم تسجيل دفعة بقيمة ' . number_format($pay, 2) . ' على الفاتورة رقم ' . $order->id,
-            'meta' => ['amount' => $pay, 'remaining' => $remaining],
-        ]);
+            $pay = (float) $request->input('amount');
+            $currentDue = max(0, (float) $order->due_amount);
 
-        return response()->json($order->load(['client', 'events.user']));
+            if ($pay > $currentDue) {
+                return response()->json(['message' => 'المبلغ المدفوع أكبر من المتبقي على الفاتورة.'], 422);
+            }
+
+            $paid = max(0, (float) $order->amount_paid) + $pay;
+            $remaining = max(0, $currentDue - $pay);
+
+            if ($order->client_id && $pay > 0) {
+                // Only touch a client that belongs to one of the order's parties.
+                $owners = array_values(array_filter(array_merge($parties, [(int) $order->user_id])));
+                $client = Client::lockForUpdate()
+                    ->whereIn('user_id', $owners)
+                    ->find($order->client_id);
+                if ($client) {
+                    $client->decrement('current_debt', $pay);
+                    $client->decrement('balance_due', $pay);
+                }
+            }
+
+            $order->update([
+                'amount_paid' => $paid,
+                'due_amount' => $remaining,
+            ]);
+
+            OrderEvent::create([
+                'order_id' => $order->id,
+                'user_id' => Auth::id(),
+                'event_type' => 'debt_payment',
+                'note' => 'تم تسجيل دفعة بقيمة ' . number_format($pay, 2) . ' على الفاتورة رقم ' . $order->id,
+                'meta' => ['amount' => $pay, 'remaining' => $remaining],
+            ]);
+
+            return response()->json($order->load(['client', 'events.user']));
+        });
     }
 }

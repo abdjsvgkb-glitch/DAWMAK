@@ -66,11 +66,18 @@ class PharmacyPosController extends Controller
     {
         $user = Auth::user();
 
+        // GS1 DataMatrix: "01" + 14-digit GTIN, then expiry/lot/serial.
+        $codes = [$barcode];
+        if (preg_match('/^(?:\]d2)?\x1d?01(\d{14})/', $barcode, $m)) {
+            array_push($codes, $m[1], substr($m[1], 1), ltrim($m[1], '0'));
+        }
+
         $item = PharmacyInventory::with('product')
             ->where('pharmacy_id', $user->id)
             ->where('stock_quantity', '>', 0)
-            ->whereHas('product', function ($q) use ($barcode) {
-                $q->where('barcode', $barcode);
+            ->where(fn ($q) => $q->whereNull('expiry_date')->orWhereDate('expiry_date', '>=', now()->toDateString()))
+            ->whereHas('product', function ($q) use ($codes) {
+                $q->whereIn('barcode', $codes);
             })
             ->orderBy('expiry_date', 'asc')
             ->first();
@@ -90,7 +97,7 @@ class PharmacyPosController extends Controller
     {
         $user = Auth::user();
 
-        $limit = min((int) request('limit', 50), 200);
+        $limit = min((int) request('limit', 50), 5000);
 
         $items = PharmacyInventory::with('product')
             ->where('pharmacy_id', $user->id)
@@ -141,6 +148,11 @@ class PharmacyPosController extends Controller
         $paymentMethod = $request->input('payment_method', 'cash');
         $amountPaid = $request->has('amount_paid') ? floatval($request->input('amount_paid')) : null;
 
+        $ref = $request->input('client_ref') ? $user->id . ':' . substr((string) $request->input('client_ref'), 0, 60) : null;
+        if ($ref && ($done = \App\Models\Order::where('client_ref', $ref)->first())) {
+            return response()->json(['order' => $done->load('orderItems.product'), 'low_stock_alerts' => []], 200);
+        }
+
         DB::beginTransaction();
         try {
             $totalAmount = 0;
@@ -152,6 +164,10 @@ class PharmacyPosController extends Controller
                     ->where('id', $item['pharmacy_inventory_id'])
                     ->where('pharmacy_id', $user->id)
                     ->firstOrFail();
+
+                if ($inv->expiry_date && $inv->expiry_date->toDateString() < now()->toDateString()) {
+                    throw new \Exception("{$inv->product->name}: هذه الوجبة منتهية الصلاحية ولا يمكن بيعها.");
+                }
 
                 if ($inv->stock_quantity < $item['quantity']) {
                     throw new \Exception("الكمية المطلوبة من {$inv->product->name} غير متوفرة.");
@@ -268,6 +284,11 @@ class PharmacyPosController extends Controller
                 'change_due' => $changeDue,
                 'delivery_method' => 'pickup',
             ]);
+
+            // unique index: a concurrent duplicate rolls the whole sale back
+            if ($ref) {
+                $order->forceFill(['client_ref' => $ref])->save();
+            }
 
             OrderEvent::create([
                 'order_id' => $order->id,

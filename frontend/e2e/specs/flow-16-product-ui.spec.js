@@ -64,7 +64,7 @@ test('product + batch created via API appear in the pharmacy inventory UI', asyn
   await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {})
   await page.getByPlaceholder(/اسم المنتج|الباركود/i).first().fill(name)
   await page.getByRole('button', { name: /بحث/i }).first().click()
-  await expect(page.getByText(name).first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('tr').filter({ hasText: name }).first()).toBeVisible({ timeout: 30_000 })
   await audit.screenshot('product-created-in-ui')
   await audit.end()
 })

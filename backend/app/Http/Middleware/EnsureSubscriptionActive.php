@@ -24,7 +24,7 @@ class EnsureSubscriptionActive
             return $next($request);
         }
 
-        $subscription = $user?->subscriptions()
+        $subscription = $user?->subscriptionOwner()->subscriptions()
             ->where('status', 'active')
             ->whereDate('ends_at', '>=', now()->toDateString())
             ->latest('id')

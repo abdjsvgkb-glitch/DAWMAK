@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Notifications\AppNotification;
+use App\Services\AdminEventService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -102,17 +103,22 @@ class UpgradeRequestController extends Controller
             'note' => $noteData,
         ]);
 
-        // Send notification to ALL admin users
-        $admins = User::where('role', 'admin')->get();
         $planName = $request->plan === 'enterprise' ? 'المؤسساتي' : ($request->plan === 'pro' ? 'الاحترافي' : 'الأساسي');
-        foreach ($admins as $admin) {
-            $admin->notify(new AppNotification(
-                'upgrade_request',
-                'طلب ترقية جديد',
-                "المتجر \"{$request->store_name}\" طلب ترقية إلى باقة {$planName}. الجوال: {$request->phone}",
-                '/admin/dashboard'
-            ));
-        }
+        $upgradeMessage = "المتجر \"{$request->store_name}\" طلب ترقية إلى باقة {$planName}.";
+        User::whereIn('role', ['super_admin', 'admin', 'support_admin'])->get()->each(
+            fn (User $admin) => $admin->notify(new AppNotification(
+                'upgrade_request', 'طلب ترقية جديد', $upgradeMessage, '/admin/upgrade-requests',
+            )),
+        );
+        app(AdminEventService::class)->record(
+            'upgrade.requested',
+            'طلب ترقية جديد',
+            $upgradeMessage,
+            $user,
+            ['plan' => $request->plan, 'phone' => $request->phone],
+            '/admin/upgrade-requests',
+            'upgrade.requested:' . $upgradeRequest->id,
+        );
 
         return response()->json([
             'message' => 'تم إرسال طلب الترقية. المدير يراجعه الآن.',

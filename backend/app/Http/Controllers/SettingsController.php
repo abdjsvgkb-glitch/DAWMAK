@@ -23,8 +23,13 @@ class SettingsController extends Controller
 
     public function setUsdRate(Request $request)
     {
+        // Global rate: it also drives subscription prices.
+        if (!\App\Services\AdminAuthorization::isFullAdmin($request->user())) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
         $validator = Validator::make($request->all(), [
-            'rate' => 'required|numeric|min:0'
+            'rate' => 'required|numeric|min:500|max:10000'
         ]);
 
         if ($validator->fails()) {
@@ -70,7 +75,7 @@ class SettingsController extends Controller
     // Admin: update upgrade settings
     public function updateUpgradeSettings(Request $request)
     {
-        if (\Illuminate\Support\Facades\Auth::user()->role !== 'admin') {
+        if (!\App\Services\AdminAuthorization::isFullAdmin(\Illuminate\Support\Facades\Auth::user())) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 

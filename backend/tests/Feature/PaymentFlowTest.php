@@ -6,6 +6,7 @@ use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Services\SubscriptionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -235,6 +236,42 @@ class PaymentFlowTest extends TestCase
         $sub = Subscription::where('user_id', $user->id)->latest('id')->firstOrFail();
         $this->assertSame($smart->id, $sub->plan_id);
         $this->assertSame('active', $sub->status);
+    }
+
+    public function test_yearly_gateway_payment_grants_a_full_year(): void
+    {
+        $user = $this->makePharmacy();
+        $smart = Plan::where('slug', 'smart')->first();
+        $payment = Payment::create([
+            'user_id' => $user->id, 'plan_id' => $smart->id, 'billing' => 'yearly',
+            'amount' => 180000, 'currency' => 'IQD', 'method' => 'gateway', 'status' => 'pending',
+        ]);
+
+        $this->getJson('/api/payment/simulate/' . $payment->id)->assertOk()->assertJsonPath('status', 'success');
+
+        $sub = Subscription::where('user_id', $user->id)->latest('id')->firstOrFail();
+        $this->assertSame(today()->addDays(365)->toDateString(), $sub->ends_at->toDateString());
+    }
+
+    public function test_same_plan_renewal_adds_full_period_after_existing_expiry(): void
+    {
+        $user = $this->makePharmacy();
+        $sub = Subscription::where('user_id', $user->id)->firstOrFail();
+        $sub->update(['ends_at' => today()->addDays(20)->toDateString()]);
+        $this->app->make(SubscriptionService::class)->extend($sub->fresh(), 30);
+
+        $this->assertSame(today()->addDays(50)->toDateString(), $sub->fresh()->ends_at->toDateString());
+    }
+
+    public function test_admin_cannot_approve_unverified_gateway_payment(): void
+    {
+        $admin = User::create(['name' => 'Super', 'email' => 'gateway_admin_' . uniqid() . '@example.com', 'password' => bcrypt('password123'), 'role' => 'super_admin']);
+        $user = $this->makePharmacy();
+        $pay = Payment::create(['user_id' => $user->id, 'plan_id' => Plan::where('slug', 'smart')->value('id'), 'amount' => 1000, 'currency' => 'IQD', 'method' => 'gateway', 'status' => 'pending']);
+
+        $this->actingAs($admin, 'sanctum')->postJson("/api/admin/manage/payments/{$pay->id}/decision", ['action' => 'approve'])
+            ->assertStatus(422);
+        $this->assertSame('pending', $pay->fresh()->status);
     }
 
     public function test_return_endpoint_redirects_browser_into_frontend_result_page(): void

@@ -9,7 +9,7 @@ class NotificationController extends Controller
 {
     public function index()
     {
-        $notifications = Auth::user()->notifications()->orderBy('created_at', 'desc')->get();
+        $notifications = Auth::user()->notifications()->orderBy('created_at', 'desc')->limit(100)->get();
         return response()->json($notifications->map(function ($n) {
             $data = $n->data;
             return [

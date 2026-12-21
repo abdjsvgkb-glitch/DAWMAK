@@ -19,9 +19,9 @@ export default {
           800: '#0f2740', 900: '#0a1b30', 950: '#060f1d',
         },
         accent: {
-          50: '#eaf2ff', 100: '#d3e4ff', 200: '#a9c9ff', 300: '#7aa9fb',
-          400: '#4f8bf5', 500: '#2f6fe0', 600: '#1f56b8', 700: '#1a499b',
-          800: '#173c7e', 900: '#10295c',
+          50: '#edf6f1', 100: '#d8eade', 200: '#b7d8c4', 300: '#8ebfa4',
+          400: '#61a17f', 500: '#3b8764', 600: '#26765d', 700: '#1e604c',
+          800: '#194d3e', 900: '#153d33',
         },
         success: {
           50: '#ecfdf5', 100: '#d1fae5', 200: '#a7f3d0', 300: '#6ee7b7',
@@ -30,7 +30,7 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Cairo', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['IBM Plex Sans Arabic', 'Cairo', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       borderRadius: {
         'xl2': '1rem',

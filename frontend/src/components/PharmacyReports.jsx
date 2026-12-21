@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import api from '../axios.js'
+import { fmtIQD } from '../utils/money.js'
 
-export default function PharmacyReports({ user, usdRate }) {
+export default function PharmacyReports({ user }) {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [period, setPeriod] = useState('today')
@@ -84,9 +85,9 @@ export default function PharmacyReports({ user, usdRate }) {
     </style></head><body>
     <h1>تقرير المبيعات</h1>
     <div class="stats">
-      <div class="stat-card"><div class="num">${stats.total.toFixed(2)}$</div><div class="label">الإجمالي</div></div>
+      <div class="stat-card"><div class="num">${fmtIQD(stats.total)}</div><div class="label">الإجمالي</div></div>
       <div class="stat-card"><div class="num">${stats.count}</div><div class="label">عدد الفواتير</div></div>
-      <div class="stat-card"><div class="num">${stats.avg.toFixed(2)}$</div><div class="label">متوسط الفاتورة</div></div>
+      <div class="stat-card"><div class="num">${fmtIQD(stats.avg)}</div><div class="label">متوسط الفاتورة</div></div>
     </div>
     <table><thead><tr><th>#</th><th>التاريخ</th><th>العميل</th><th>طريقة الدفع</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th></tr></thead><tbody>
     ${orders.filter(o => o.status === 'completed').map(o => `
@@ -95,9 +96,9 @@ export default function PharmacyReports({ user, usdRate }) {
         <td>${new Date(o.created_at).toLocaleDateString('ar-IQ')}</td>
         <td>${o.customer_name || o.client?.name || 'نقدي'}</td>
         <td>${o.payment_method === 'cash' ? 'نقدي' : o.payment_method === 'credit' ? 'آجل' : 'جزئي'}</td>
-        <td>${parseFloat(o.total_amount || 0).toFixed(2)}$</td>
-        <td>${parseFloat(o.amount_paid || 0).toFixed(2)}$</td>
-        <td>${parseFloat(o.due_amount || 0).toFixed(2)}$</td>
+        <td>${fmtIQD(o.total_amount || 0)}</td>
+        <td>${fmtIQD(o.amount_paid || 0)}</td>
+        <td>${fmtIQD(o.due_amount || 0)}</td>
       </tr>
     `).join('')}
     </tbody></table></body></html>`
@@ -126,9 +127,9 @@ export default function PharmacyReports({ user, usdRate }) {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         <div className="card p-5 text-center">
-          <div className="text-2xl md:text-3xl font-bold text-accent-600">{stats.total.toFixed(2)}$</div>
+          <div className="text-2xl md:text-3xl font-bold text-accent-600">{fmtIQD(stats.total)}</div>
           <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">إجمالي المبيعات</div>
         </div>
         <div className="card p-5 text-center">
@@ -136,12 +137,8 @@ export default function PharmacyReports({ user, usdRate }) {
           <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">عدد الفواتير</div>
         </div>
         <div className="card p-5 text-center">
-          <div className="text-2xl md:text-3xl font-bold text-success-600">{stats.avg.toFixed(2)}$</div>
+          <div className="text-2xl md:text-3xl font-bold text-success-600">{fmtIQD(stats.avg)}</div>
           <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">متوسط الفاتورة</div>
-        </div>
-        <div className="card p-5 text-center">
-          <div className="text-2xl md:text-3xl font-bold text-accent-600">{(stats.total * (usdRate || 1500)).toLocaleString()} د.ع</div>
-          <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">بالدينار</div>
         </div>
       </div>
 
@@ -153,7 +150,7 @@ export default function PharmacyReports({ user, usdRate }) {
             {salesData.top_products.map((p, i) => (
               <div key={i} className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-gray-700/40 rounded-xl">
                 <span className="font-semibold text-gray-800 dark:text-gray-200">{i + 1}. {p.name}</span>
-                <span className="text-sm text-gray-500 dark:text-gray-400">{p.quantity} قطعة — {parseFloat(p.revenue).toFixed(2)}$</span>
+                <span className="text-sm text-gray-500 dark:text-gray-400">{p.quantity} قطعة — {fmtIQD(p.revenue)}</span>
               </div>
             ))}
           </div>
@@ -273,9 +270,9 @@ export default function PharmacyReports({ user, usdRate }) {
                         <span className="badge-warning">جزئي</span>
                       )}
                     </td>
-                    <td className="text-center font-bold">{parseFloat(o.total_amount || 0).toFixed(2)}$</td>
-                    <td className="text-center text-success-600">{parseFloat(o.amount_paid || 0).toFixed(2)}$</td>
-                    <td className="text-center text-red-600">{parseFloat(o.due_amount || 0).toFixed(2)}$</td>
+                    <td className="text-center font-bold">{fmtIQD(o.total_amount || 0)}</td>
+                    <td className="text-center text-success-600">{fmtIQD(o.amount_paid || 0)}</td>
+                    <td className="text-center text-red-600">{fmtIQD(o.due_amount || 0)}</td>
                   </tr>
                 ))}
                 {orders.filter((o) => o.status === 'completed').length === 0 && (

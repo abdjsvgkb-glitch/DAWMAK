@@ -10,9 +10,25 @@ function Login({ onLogin }) {
   const [password, setPassword] = useState('')
   const [passwordConfirmation, setPasswordConfirmation] = useState('')
   const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
   const [role, setRole] = useState('pharmacy')
   const [isRegister, setIsRegister] = useState(false)
   const [error, setError] = useState('')
+
+  const [otpEnabled, setOtpEnabled] = useState(false)
+  const [otpSent, setOtpSent] = useState(false)
+  const [otpCode, setOtpCode] = useState('')
+  const [otpVerified, setOtpVerified] = useState(false)
+  const [otpError, setOtpError] = useState('')
+  const [otpLoading, setOtpLoading] = useState(false)
+  const [forgotOpen, setForgotOpen] = useState(false)
+  const [forgotEmail, setForgotEmail] = useState('')
+  const [forgotMsg, setForgotMsg] = useState('')
+  const [forgotStep, setForgotStep] = useState(1)
+  const [forgotCode, setForgotCode] = useState('')
+  const [forgotPwd, setForgotPwd] = useState('')
+  const [forgotPwd2, setForgotPwd2] = useState('')
+  const [forgotLoading, setForgotLoading] = useState(false)
 
   /* ═══════════════════════════════════════════════
      UX STATE — new (visual only)
@@ -24,8 +40,89 @@ function Login({ onLogin }) {
 
   useEffect(() => {
     const t = setTimeout(() => setReady(true), 60)
+    axios.get('/auth/verify-phone/status').then((r) => setOtpEnabled(Boolean(r.data?.enabled))).catch(() => {})
     return () => clearTimeout(t)
   }, [])
+
+  const isPhoneValid = (v) => /^07[0-9]{9}$/.test(String(v || '').trim())
+
+  const sendOtp = async () => {
+    setOtpError('')
+    if (!isPhoneValid(phone)) {
+      setOtpError('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 (11 رقماً).')
+      return
+    }
+    setOtpLoading(true)
+    try {
+      await axios.post('/auth/verify-phone/request', { phone: phone.trim() })
+      setOtpSent(true)
+      setOtpVerified(false)
+    } catch (err) {
+      setOtpError(err.response?.data?.message || 'تعذر إرسال الرمز، حاول لاحقاً.')
+    } finally {
+      setOtpLoading(false)
+    }
+  }
+
+  const confirmOtp = async () => {
+    setOtpError('')
+    if (!otpCode.trim()) return
+    setOtpLoading(true)
+    try {
+      await axios.post('/auth/verify-phone/confirm', { phone: phone.trim(), code: otpCode.trim() })
+      setOtpVerified(true)
+    } catch (err) {
+      setOtpError(err.response?.data?.message || 'الرمز غير صحيح.')
+    } finally {
+      setOtpLoading(false)
+    }
+  }
+
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault()
+    setForgotLoading(true)
+    setForgotMsg('')
+    try {
+      const res = await axios.post('/auth/forgot-password', { email: forgotEmail })
+      setForgotMsg(res.data?.message || 'إذا كان البريد مسجلاً فقد أرسلنا إليه رمزاً.')
+      setForgotStep(2)
+    } catch (err) {
+      setForgotMsg(err.response?.data?.message || 'تعذر إرسال الطلب، تحقق من البريد.')
+    } finally {
+      setForgotLoading(false)
+    }
+  }
+
+  const handleResetSubmit = async (e) => {
+    e.preventDefault()
+    setForgotMsg('')
+    if (forgotPwd.length < 8) { setForgotMsg('كلمة المرور يجب ألا تقل عن 8 أحرف.'); return }
+    if (forgotPwd !== forgotPwd2) { setForgotMsg('كلمتا المرور غير متطابقتين.'); return }
+    setForgotLoading(true)
+    try {
+      const res = await axios.post('/auth/reset-password', {
+        email: forgotEmail,
+        code: forgotCode.trim(),
+        password: forgotPwd,
+        password_confirmation: forgotPwd2,
+      })
+      setForgotMsg(res.data?.message || 'تم تغيير كلمة المرور.')
+      setForgotStep(3)
+    } catch (err) {
+      setForgotMsg(err.response?.data?.message || err.response?.data?.errors?.password?.[0] || 'تعذر تغيير كلمة المرور.')
+    } finally {
+      setForgotLoading(false)
+    }
+  }
+
+  const closeForgot = () => {
+    setForgotOpen(false)
+    setForgotStep(1)
+    setForgotCode('')
+    setForgotPwd('')
+    setForgotPwd2('')
+    setForgotMsg('')
+  }
 
   /* ═══════════════════════════════════════════════
      AUTH HANDLER — logic untouched
@@ -33,6 +130,10 @@ function Login({ onLogin }) {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
+    if (isRegister && phone.trim() && !isPhoneValid(phone)) {
+      setError('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 (11 رقماً).')
+      return
+    }
     setLoading(true)
 
     try {
@@ -44,13 +145,26 @@ function Login({ onLogin }) {
       }
       const selectedRole = roleMap[role] || role
       const payload = isRegister
-        ? { name, email, password, password_confirmation: passwordConfirmation, role: selectedRole, account_type: selectedRole }
+        ? {
+            name,
+            email,
+            ...(phone.trim() ? { phone: phone.trim() } : {}),
+            password,
+            password_confirmation: passwordConfirmation,
+            role: selectedRole,
+            account_type: selectedRole,
+          }
         : { email, password }
 
       const res = await axios.post(url, payload)
       onLogin(res.data.user, res.data.token)
     } catch (err) {
-      setError(err.response?.data?.message || 'حدث خطأ ما')
+      const status = err.response?.status
+      setError(err.code === 'ECONNABORTED'
+        ? 'تأخر اتصال الخادم. تأكد من تشغيل النظام ثم حاول مرة أخرى.'
+        : status === 429
+          ? 'وصلت إلى الحد المؤقت لمحاولات هذا الحساب. انتظر دقيقة ثم حاول مجدداً.'
+          : err.response?.data?.errors?.email?.[0] || err.response?.data?.errors?.phone?.[0] || (status >= 500 ? 'تعذر إكمال تسجيل الدخول حالياً. حاول مرة أخرى بعد قليل.' : err.response?.data?.message) || 'تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.')
       setShaking(true)
       setTimeout(() => setShaking(false), 500)
     } finally {
@@ -72,25 +186,24 @@ function Login({ onLogin }) {
       : { opacity: 0 }
 
   return (
-    <div className="min-h-screen flex bg-gray-50 dark:bg-gray-950">
+    <div className="min-h-[100svh] flex bg-[#f6f7f5] dark:bg-gray-950">
       {/* ═══════════ LOGIN PANEL (RIGHT in RTL) ═══════════ */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-10 relative overflow-y-auto">
-        <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-accent-500/40 to-transparent" />
+      <div className="flex-1 flex items-center justify-center p-5 sm:p-10 relative overflow-y-auto">
 
         <div className="w-full max-w-md" style={anim(0.08)}>
           {/* Mobile brand */}
-          <div className="lg:hidden text-center mb-8" style={anim(0)}>
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-brand-900 shadow-xl overflow-hidden mb-4 ring-1 ring-black/5">
+          <div className="text-center mb-8" style={anim(0)}>
+            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white shadow-sm overflow-hidden mb-3 ring-1 ring-gray-200">
               <img src="/logo.png" alt={BRAND.name} className="w-full h-full object-contain" />
             </div>
-            <h1 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight" dir="ltr">{BRAND.name}</h1>
+            <h1 className="text-xl font-extrabold text-gray-900 dark:text-white tracking-tight" dir="ltr">{BRAND.name}</h1>
             <h2 className="mt-2 text-gray-600 dark:text-gray-400 text-sm font-semibold">
               {isRegister ? 'إنشاء حساب جديد' : 'مرحباً بك في DAWMAK'}
             </h2>
           </div>
 
           {/* Desktop welcome */}
-          <div className="mb-8 hidden lg:block">
+          <div className="mb-7">
             <h2 className="text-2xl font-black text-gray-900 dark:text-white mb-1.5">
               {isRegister ? 'إنشاء حساب جديد' : 'مرحباً بك في DAWMAK'}
             </h2>
@@ -145,12 +258,64 @@ function Login({ onLogin }) {
               />
             </div>
 
+            {isRegister && (
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5">رقم الواتساب العراقي (سيتم إرسال رمز التفعيل على واتساب)</label>
+                <div className="flex gap-2">
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    maxLength={11}
+                    required
+                    className="input text-left flex-1"
+                    placeholder="07701234567"
+                  />
+                  {otpEnabled && (
+                    <button
+                      type="button"
+                      onClick={sendOtp}
+                      disabled={otpLoading || !isPhoneValid(phone)}
+                      className="px-3 py-2 rounded-xl bg-accent-600 text-white text-xs font-bold disabled:opacity-40 shrink-0"
+                    >
+                      {otpSent ? 'إعادة الإرسال' : 'إرسال رمز واتساب'}
+                    </button>
+                  )}
+                </div>
+                {otpEnabled && otpSent && !otpVerified && (
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value)}
+                      maxLength={6}
+                      placeholder="••••••"
+                      className="input text-center tracking-widest flex-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={confirmOtp}
+                      disabled={otpLoading || otpCode.trim().length !== 6}
+                      className="px-3 py-2 rounded-xl bg-brand-700 text-white text-xs font-bold disabled:opacity-40 shrink-0"
+                    >
+                      تحقق
+                    </button>
+                  </div>
+                )}
+                {otpVerified && <p className="mt-1 text-xs font-bold text-green-600">✓ تم التحقق من الرقم</p>}
+                {otpError && <p className="mt-1 text-xs font-bold text-red-600">{otpError}</p>}
+              </div>
+            )}
+
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">كلمة المرور</label>
                 {!isRegister && (
                   <button
                     type="button"
+                    onClick={() => { setForgotEmail(email); setForgotMsg(''); setForgotOpen(true) }}
                     className="text-xs text-accent-600 dark:text-accent-400 hover:text-accent-700 dark:hover:text-accent-300 font-semibold transition-colors"
                   >
                     نسيت كلمة المرور؟
@@ -262,13 +427,54 @@ function Login({ onLogin }) {
           </div>
 
           <div className="mt-10 text-center">
-            <p className="text-[11px] text-gray-400 dark:text-gray-600">&copy; {new Date().getFullYear()} {BRAND.name}. All rights reserved.</p>
+            <p dir="ltr" className="text-[11px] text-gray-400 dark:text-gray-600">&copy; {new Date().getFullYear()} {BRAND.name}. All rights reserved.</p>
           </div>
+          {forgotOpen && (
+            <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={closeForgot}>
+              <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-md w-full shadow-2xl border border-gray-200 dark:border-gray-700" onClick={(e) => e.stopPropagation()}>
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">استعادة كلمة المرور</h3>
+                {forgotStep === 1 && (
+                  <>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">أدخل بريدك الإلكتروني المسجل وسنرسل إليه رمز استعادة من 6 أرقام.</p>
+                    <form onSubmit={handleForgotSubmit} className="space-y-3">
+                      <input type="email" dir="ltr" required value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} className="input" placeholder="example@email.com" />
+                      {forgotMsg && <p className="text-xs font-semibold text-accent-600 dark:text-accent-400">{forgotMsg}</p>}
+                      <div className="flex gap-2">
+                        <button type="submit" disabled={forgotLoading} className="flex-1 py-2.5 rounded-xl bg-accent-600 text-white font-bold text-sm disabled:opacity-50">{forgotLoading ? 'جارٍ الإرسال...' : 'إرسال الرمز'}</button>
+                        <button type="button" onClick={closeForgot} className="px-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold text-sm">إغلاق</button>
+                      </div>
+                    </form>
+                  </>
+                )}
+                {forgotStep === 2 && (
+                  <>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">أدخل الرمز الذي وصلك على بريدك (صالح 15 دقيقة) ثم كلمة المرور الجديدة.</p>
+                    <form onSubmit={handleResetSubmit} className="space-y-3">
+                      <input inputMode="numeric" maxLength={6} dir="ltr" required value={forgotCode} onChange={(e) => setForgotCode(e.target.value.replace(/\D/g, ''))} className="input num-ltr" placeholder="000000" />
+                      <input type="password" dir="ltr" required minLength={8} value={forgotPwd} onChange={(e) => setForgotPwd(e.target.value)} className="input" placeholder="كلمة المرور الجديدة" />
+                      <input type="password" dir="ltr" required minLength={8} value={forgotPwd2} onChange={(e) => setForgotPwd2(e.target.value)} className="input" placeholder="تأكيد كلمة المرور" />
+                      {forgotMsg && <p className="text-xs font-semibold text-accent-600 dark:text-accent-400">{forgotMsg}</p>}
+                      <div className="flex gap-2">
+                        <button type="submit" disabled={forgotLoading || forgotCode.length !== 6} className="flex-1 py-2.5 rounded-xl bg-accent-600 text-white font-bold text-sm disabled:opacity-50">{forgotLoading ? 'جارٍ الحفظ...' : 'تغيير كلمة المرور'}</button>
+                        <button type="button" onClick={closeForgot} className="px-4 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold text-sm">إغلاق</button>
+                      </div>
+                    </form>
+                  </>
+                )}
+                {forgotStep === 3 && (
+                  <>
+                    <p className="text-sm font-semibold text-green-600 dark:text-green-400 mb-4">{forgotMsg}</p>
+                    <button type="button" onClick={closeForgot} className="w-full py-2.5 rounded-xl bg-accent-600 text-white font-bold text-sm">تسجيل الدخول</button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
       {/* ═══════════ VISUAL PANEL (LEFT in RTL, desktop only) ═══════════ */}
-      <div className="hidden lg:flex relative w-[55%] overflow-hidden bg-gradient-to-br from-brand-800 via-brand-900 to-brand-950">
+      <div className="hidden">
         {/* Grid pattern */}
         <div
           className="absolute inset-0 opacity-[0.04]"
@@ -331,12 +537,12 @@ function Login({ onLogin }) {
                   </svg>
                 </div>
                 <div>
-                  <div className="text-white/80 text-xs font-bold">Amoxicillin 500mg</div>
+                  <div className="text-white/80 text-xs font-bold">أموكسيسيلين ٥٠٠ ملغم</div>
                   <div className="text-success-400/80 text-[10px] font-semibold">30 capsules</div>
                 </div>
               </div>
               <div className="mt-3 flex justify-between items-center">
-                <span className="text-white/90 font-black text-base">$12.50</span>
+                <span className="text-white/90 font-black text-base">١٢٬٥٠٠ د.ع</span>
                 <span className="text-[10px] font-bold text-success-300 bg-success-500/15 px-2 py-0.5 rounded-full">In Stock</span>
               </div>
             </div>
@@ -356,7 +562,7 @@ function Login({ onLogin }) {
                 </div>
                 <div>
                   <div className="text-white/80 text-xs font-bold">Order #245</div>
-                  <div className="text-brand-300/50 text-[10px]">Delivered to Al-Salam</div>
+                  <div className="text-brand-300/50 text-[10px]">تم التوصيل إلى حي السلام</div>
                 </div>
               </div>
               <div className="h-1 bg-white/10 rounded-full overflow-hidden">
@@ -377,7 +583,7 @@ function Login({ onLogin }) {
                 </svg>
                 <span className="text-accent-300 text-xs font-bold">AI Assistant</span>
               </div>
-              <p className="text-white/45 text-[10px] leading-relaxed">Restock suggestion: Amoxicillin based on 30-day sales trend.</p>
+              <p className="text-white/45 text-[10px] leading-relaxed">اقتراح إعادة طلب الأموكسيسيلين حسب مبيعات آخر ٣٠ يوماً.</p>
             </div>
           </div>
 
@@ -388,7 +594,7 @@ function Login({ onLogin }) {
           >
             <div className="bg-white/[0.07] backdrop-blur-md rounded-2xl p-4 border border-white/[0.08] w-40 shadow-2xl">
               <div className="text-success-400 text-xl font-black">+24%</div>
-              <div className="text-white/45 text-[10px] font-semibold mt-0.5">Monthly Revenue</div>
+              <div className="text-white/45 text-[10px] font-semibold mt-0.5">إيرادات الشهر</div>
               <div className="mt-2.5 flex gap-[3px] items-end h-5">
                 {[35, 55, 40, 70, 50, 85, 65].map((h, i) => (
                   <div key={i} className="flex-1 rounded-sm bg-success-400/25" style={{ height: `${h}%` }} />

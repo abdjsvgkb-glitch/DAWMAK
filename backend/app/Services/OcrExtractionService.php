@@ -158,8 +158,11 @@ class OcrExtractionService
             $base64 = base64_encode((string) file_get_contents($absolutePath));
 
             $response = Http::timeout(20)
-                ->withHeaders(['Content-Type' => 'application/json'])
-                ->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={$apiKey}", [
+                ->withHeaders([
+                    'Content-Type' => 'application/json',
+                    'x-goog-api-key' => $apiKey,
+                ])
+                ->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent", [
                     'contents' => [[
                         'role' => 'user',
                         'parts' => [

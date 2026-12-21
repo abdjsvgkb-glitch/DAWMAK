@@ -34,12 +34,13 @@ class Order extends Model
     ];
 
     protected $casts = [
-        'discount_percent' => 'decimal:2',
+        'total_amount' => 'float',
+        'discount_percent' => 'float',
         'supplier_started_at' => 'datetime',
         'supplier_completed_at' => 'datetime',
-        'amount_paid' => 'decimal:2',
-        'due_amount' => 'decimal:2',
-        'change_due' => 'decimal:2',
+        'amount_paid' => 'float',
+        'due_amount' => 'float',
+        'change_due' => 'float',
     ];
 
     public function pharmacy()

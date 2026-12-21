@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import axios from '../axios.js'
-import Quagga from 'quagga'
+import Quagga from '@ericblade/quagga2'
 import Tesseract from 'tesseract.js'
+import { fmtIQD } from '../utils/money.js'
 
 const CAPTAIN_ICON = '<div style="width:18px;height:18px;border-radius:50%;background:#ef4444;border:3px solid #fff;box-shadow:0 0 0 4px rgba(239,68,68,.35);"></div>'
 
@@ -48,7 +49,7 @@ function LiveTrackMap({ orderId, point, name }) {
   return <div id={`leaflet-map-${orderId}`} className="w-full h-48 rounded-xl z-0" />
 }
 
-function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts, usdRate }) {
+function Marketplace({ initialTab = 'store', activeCategory, selectedWarehouse, warehouses, discounts }) {
   const [stage, setStage] = useState('vendors')
   const [vendors, setVendors] = useState([])
   const [selectedVendor, setSelectedVendor] = useState(null)
@@ -68,7 +69,11 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
   const [priceRange, setPriceRange] = useState({ min: '', max: '' })
   const [addedAnimation, setAddedAnimation] = useState(null)
   const [stageTransition, setStageTransition] = useState(false)
-  const [activeTab, setActiveTab] = useState('store')
+  const [activeTab, setActiveTab] = useState(initialTab)
+  useEffect(() => {
+    setActiveTab(initialTab)
+    if (initialTab === 'orders') fetchMyOrders()
+  }, [initialTab])
   const [orders, setOrders] = useState([])
   const [ordersLoading, setOrdersLoading] = useState(false)
   const [myRatings, setMyRatings] = useState({})
@@ -120,7 +125,17 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
     setLoading(true)
     try {
       const response = await axios.get('vendors')
-      setVendors(response.data)
+      const allVendors = Array.isArray(response.data) ? response.data : []
+      // Keep local E2E fixtures from flooding the seller list after repeated runs.
+      // Retain the newest fixture for each displayed name so the current audit run remains usable.
+      const newestAuditVendorByName = new Map()
+      allVendors.filter(v => v.email?.toLowerCase().endsWith('@dawmak-audit.test')).forEach(v => {
+        const name = v.store_name || v.name || v.email
+        const current = newestAuditVendorByName.get(name)
+        if (!current || Number(v.id) > Number(current.id)) newestAuditVendorByName.set(name, v)
+      })
+      setVendors(allVendors.filter(v => !v.email?.toLowerCase().endsWith('@dawmak-audit.test')
+        || newestAuditVendorByName.get(v.store_name || v.name || v.email) === v))
     } catch (err) {
       console.error(err.response?.data || err)
     } finally {
@@ -196,7 +211,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
             return [{
               id: listingId, listing_id: listingId, product_id: productId,
               name, scientific_name: scientificName, price,
-              formatted_price: `$${price.toFixed(2)}${discountPct > 0 ? ' (خصم ' + discountPct + '%)' : ''}`, qty: 1,
+              formatted_price: `${price.toLocaleString('en-US')} د.ع${discountPct > 0 ? ' (خصم ' + discountPct + '%)' : ''}`, qty: 1,
               vendor_id: vendor.id, vendor_name: vendorName, max_qty: maxQty,
               image: imagePath, original_price: discountPct > 0 ? basePrice : null, bonus_quantity: bonusQty
             }]
@@ -217,7 +232,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
       return [...prevCart, {
         id: listingId, listing_id: listingId, product_id: productId,
         name, scientific_name: scientificName, price,
-        formatted_price: `$${price.toFixed(2)}${discountPct > 0 ? ' (خصم ' + discountPct + '%)' : ''}`, qty: 1,
+        formatted_price: `${price.toLocaleString('en-US')} د.ع${discountPct > 0 ? ' (خصم ' + discountPct + '%)' : ''}`, qty: 1,
         vendor_id: vendor.id, vendor_name: vendorName, max_qty: maxQty,
         image: imagePath, original_price: discountPct > 0 ? basePrice : null, bonus_quantity: bonusQty
       }]
@@ -282,7 +297,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
   const placeOrder = async () => {
     if (cart.length === 0) { alert('السلة فارغة. أضف مواد قبل إرسال الطلب.'); return }
     if (!checkMinOrderMet()) {
-      alert(`الحد الأدنى للطلب من هذا المذخر هو $${Number(selectedVendor?.min_order_amount ?? 0).toFixed(2)}.`)
+      alert(`الحد الأدنى للطلب من هذا المذخر هو ${fmtIQD(Number(selectedVendor?.min_order_amount ?? 0))}.`)
       return
     }
     if (!customerPhone.trim() || !customerLocation.trim()) {
@@ -339,8 +354,9 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
       const p = listing.product || {}
       const name = (p.name || listing.name || '').toLowerCase()
       const sci = (p.scientific_name || listing.scientific_name || '').toLowerCase()
-      const q = search.toLowerCase()
-      if (!name.includes(q) && !sci.includes(q)) return false
+      const code = String(p.barcode || listing.barcode || '').toLowerCase()
+      const q = search.toLowerCase().trim()
+      if (q && !name.includes(q) && !sci.includes(q) && !code.includes(q)) return false
       if (showOffersOnly && (!listing.discount_percent || listing.discount_percent <= 0)) return false
       const origPrice = parseFloat(listing.marketplace_price)
       const discPct = parseFloat(listing.discount_percent) || 0
@@ -905,7 +921,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input type="text" value={search} onChange={e => setSearch(e.target.value)}
-            placeholder={stage === 'vendors' ? 'ابحث عن دواء، باركود أو مذخر...' : 'ابحث عن الدواء...'}
+            placeholder={stage === 'vendors' ? 'ابحث عن مذخر...' : 'ابحث بالاسم أو المادة الفعالة أو الباركود...'}
             className="w-full pr-9 pl-9 py-2 bg-white/15 backdrop-blur-md border border-blue-300/25 rounded-xl text-sm text-white placeholder-white/50 focus:outline-none focus:bg-white/20 focus:border-blue-300/50 focus:shadow-lg transition-all" />
           <button onClick={() => { stopScanner(); setScanMode(null); setScanError(''); setManualBarcode(''); setShowScanner(true) }}
             className="absolute left-2 top-1/2 -translate-y-1/2 text-white/60 hover:text-white transition-all p-1 hover:bg-white/10 rounded-lg"
@@ -968,11 +984,11 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
             },
             {
               label: 'مشتريات هذا الشهر',
-              value: `$${orders.filter(o => {
+              value: fmtIQD(orders.filter(o => {
                 const d = new Date(o.created_at)
                 const now = new Date()
                 return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
-              }).reduce((s, o) => s + parseFloat(o.total_amount || 0), 0).toFixed(2)}`,
+              }).reduce((s, o) => s + parseFloat(o.total_amount || 0), 0)),
               icon: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
               color: 'from-amber-500 to-amber-600', bg: 'bg-amber-50', text: 'text-amber-700',
             },
@@ -1073,9 +1089,9 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                       <p className="text-[8px] text-gray-400 mb-1.5">{offer.quantity_for_sale > 0 ? `متوفر: ${offer.quantity_for_sale}` : 'نفدت الكمية'}</p>
                     )}
                     <div className="flex items-center gap-1 mb-2">
-                      <span className="font-black text-gray-900 text-xs">${effectivePrice.toFixed(2)}</span>
+                      <span className="font-black text-gray-900 text-xs">{fmtIQD(effectivePrice)}</span>
                       {discountPct > 0 && (
-                        <span className="text-[8px] text-gray-400 line-through">${originalPrice.toFixed(2)}</span>
+                        <span className="text-[8px] text-gray-400 line-through">{fmtIQD(originalPrice)}</span>
                       )}
                     </div>
                   </div>
@@ -1210,7 +1226,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                         توصيل متاح
                       </span>
                     )}
-                    {vendor.min_order_amount > 0 && <span className="text-amber-600 font-bold">حد أدنى ${vendor.min_order_amount.toFixed(2)}</span>}
+                    {vendor.min_order_amount > 0 && <span className="text-amber-600 font-bold">حد أدنى {fmtIQD(vendor.min_order_amount)}</span>}
                   </div>
                   <button className="w-full py-2 bg-accent-600 text-white rounded-xl font-bold text-xs hover:bg-accent-700 transition-all active:scale-[0.98] shadow-sm">
                     تصفح المنتجات
@@ -1244,7 +1260,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                       <span className="text-xs text-gray-700 truncate">{order.drug_store?.store_name || order.drugStore?.store_name || order.drug_store?.name || order.drugStore?.name || 'المذخر'}</span>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className="text-xs font-bold text-gray-900">${parseFloat(order.total_amount || 0).toFixed(2)}</span>
+                      <span className="text-xs font-bold text-gray-900">{fmtIQD(order.total_amount)}</span>
                       <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold ${orderStatusColors[status] || 'bg-gray-100 text-gray-700'}`}>
                         {orderStatusLabels[status] || status}
                       </span>
@@ -1289,8 +1305,8 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                       <div>
                         <p className="font-bold text-gray-900 text-[10px] leading-tight max-w-[80px] truncate">{p.name || 'منتج'}</p>
                         <div className="flex items-center gap-1">
-                          <span className="font-black text-gray-900 text-[10px]">${ep.toFixed(2)}</span>
-                          {dp > 0 && <span className="text-[7px] text-gray-400 line-through">${op.toFixed(2)}</span>}
+                          <span className="font-black text-gray-900 text-[10px]">{fmtIQD(ep)}</span>
+                          {dp > 0 && <span className="text-[7px] text-gray-400 line-through">{fmtIQD(op)}</span>}
                           {listing.bonus_quantity > 0 && (
                             <span className="text-[8px] text-emerald-600 font-bold">+{listing.bonus_quantity}</span>
                           )}
@@ -1340,7 +1356,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                 <svg className="w-3 h-3 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
-                <span className="text-[10px] text-amber-800 font-bold">حد أدنى ${selectedVendor.min_order_amount.toFixed(2)}</span>
+                <span className="text-[10px] text-amber-800 font-bold">حد أدنى {fmtIQD(selectedVendor.min_order_amount)}</span>
               </div>
             )}
           </div>
@@ -1371,7 +1387,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
               <option value="name">الاسم</option>
             </select>
             <div className="flex items-center gap-0.5 bg-white border border-gray-200 dark:bg-gray-800 dark:border-gray-600 rounded-xl px-2 py-1.5">
-              <span className="text-[10px] font-bold text-gray-500">$</span>
+              <span className="text-[10px] font-bold text-gray-500">د.ع</span>
               <input type="number" placeholder="من" value={priceRange.min} onChange={e => setPriceRange(p => ({ ...p, min: e.target.value }))}
                 className="w-10 text-[10px] text-gray-900 bg-transparent focus:outline-none [appearance:textfield]" min="0" />
               <span className="text-gray-300 text-[10px]">-</span>
@@ -1465,13 +1481,12 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                         <div>
                           <div className="flex items-center gap-1">
                           <span className={`font-black tracking-tight ${hasDiscount ? 'text-sm sm:text-base text-red-600' : 'text-sm sm:text-base text-gray-900'}`}>
-                              ${effectivePrice.toFixed(2)}
+                              {fmtIQD(effectivePrice)}
                             </span>
                             {hasDiscount && (
-                              <span className="text-[8px] text-gray-400 line-through font-medium">${originalPrice.toFixed(2)}</span>
+                              <span className="text-[8px] text-gray-400 line-through font-medium">{fmtIQD(originalPrice)}</span>
                             )}
                           </div>
-                          <span className="text-[8px] text-gray-400">{(effectivePrice * usdRate).toFixed(0)} د.ع</span>
                         </div>
                       </div>
                       <button onClick={() => handleAddToCart(listing)}
@@ -1581,10 +1596,10 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="font-bold text-gray-900 text-sm truncate">{itemName}</p>
-                              <p className="text-[10px] text-gray-500">{item.quantity} × ${parseFloat(item.price).toFixed(2)}</p>
+                              <p className="text-[10px] text-gray-500">{item.quantity} × {fmtIQD(item.price)}</p>
                             </div>
                             <div className="text-left">
-                              <span className="font-black text-gray-900 text-sm">${(item.quantity * item.price).toFixed(2)}</span>
+                              <span className="font-black text-gray-900 text-sm">{fmtIQD(item.quantity * item.price)}</span>
                             </div>
                             {(status === 'completed' || status === 'delivered') && item.listing_id && (
                               <button onClick={() => existingRating ? null : setRatingModal({ listing_id: item.listing_id, product_id: item.product_id, name: itemName })}
@@ -1610,7 +1625,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
 
                     <div className="flex items-center justify-between pt-3 border-t border-gray-100">
                       <span className="text-xs text-gray-500 font-medium">الإجمالي</span>
-                      <span className="font-black text-gray-900">${parseFloat(order.total_amount || 0).toFixed(2)}</span>
+                      <span className="font-black text-gray-900">{fmtIQD(order.total_amount)}</span>
                     </div>
 
                     {/* Delivery Tracking */}
@@ -2159,7 +2174,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
             </svg>
             <span>السلة ({cart.length})</span>
-            <span className="text-lg">${cartTotal.toFixed(2)}</span>
+            <span className="text-lg">{fmtIQD(cartTotal)}</span>
           </button>
         </div>
       )}
@@ -2221,8 +2236,8 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                         <h4 className="font-bold text-gray-900 text-sm md:text-base truncate group-hover/item:text-accent-700 transition-colors">{item.name}</h4>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <p className="text-[10px] md:text-xs text-gray-500">
-                            ${item.price.toFixed(2)} ({(item.price * usdRate).toFixed(0)} د.ع)
-                            {item.original_price && <span className="line-through text-gray-300 mr-1">${item.original_price.toFixed(2)}</span>}
+                            {fmtIQD(item.price)}
+                            {item.original_price && <span className="line-through text-gray-300 mr-1">{fmtIQD(item.original_price)}</span>}
                           </p>
                           {item.bonus_quantity > 0 && (
                             <span className="px-1.5 py-0.5 bg-success-50 text-success-700 rounded text-[9px] font-bold">بونص +{item.bonus_quantity}/قطعة</span>
@@ -2237,7 +2252,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                           className="w-7 h-7 md:w-8 md:h-8 bg-gray-100 rounded-lg text-gray-600 font-bold text-sm hover:bg-gray-200 hover:shadow-sm transition-all">+</button>
                       </div>
                       <div className="text-left min-w-[60px]">
-                        <span className="font-black text-gray-900 text-sm md:text-base">${(item.price * item.qty).toFixed(2)}</span>
+                        <span className="font-black text-gray-900 text-sm md:text-base">{fmtIQD(item.price * item.qty)}</span>
                       </div>
                       <button onClick={() => removeFromCart(item.id)}
                         className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all opacity-0 group-hover/item:opacity-100">
@@ -2314,7 +2329,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                 {cart.some(i => i.original_price) && (
                   <div className="flex items-center justify-between mb-2 px-1 text-xs text-emerald-600">
                     <span>إجمالي التوفير من الخصومات</span>
-                    <span className="font-bold">-${cart.reduce((s, i) => s + ((i.original_price || i.price) - i.price) * i.qty, 0).toFixed(2)}</span>
+                    <span className="font-bold">-{fmtIQD(cart.reduce((s, i) => s + ((i.original_price || i.price) - i.price) * i.qty, 0))}</span>
                   </div>
                 )}
                 {cart.some(i => i.bonus_quantity > 0) && (
@@ -2331,8 +2346,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                     الإجمالي النهائي
                   </span>
                   <div className="text-left">
-                    <span className="text-xl md:text-3xl font-black text-gray-900">${cartTotal.toFixed(2)}</span>
-                    <span className="text-[10px] md:text-sm text-gray-500 block">{(cartTotal * usdRate).toFixed(0)} د.ع</span>
+                    <span className="text-xl md:text-3xl font-black text-gray-900">{fmtIQD(cartTotal)}</span>
                   </div>
                 </div>
 
@@ -2342,7 +2356,7 @@ function Marketplace({ activeCategory, selectedWarehouse, warehouses, discounts,
                       <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                       </svg>
-                      تحتاج لشراء <span className="text-red-600 text-base mx-1">${(selectedVendor.min_order_amount - cartTotal).toFixed(2)}</span> إضافي للوصول للحد الأدنى
+                      تحتاج لشراء <span className="text-red-600 text-base mx-1">{fmtIQD(selectedVendor.min_order_amount - cartTotal)}</span> إضافي للوصول للحد الأدنى
                     </p>
                   </div>
                 )}

@@ -13,11 +13,12 @@ const NAV = [
   { to: '/admin/payments', key: 'payments', label: 'المدفوعات', icon: 'M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z' },
   { to: '/admin/audit-log', key: 'audit', label: 'سجل العمليات', icon: 'M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25' },
   { to: '/admin/notifications', key: 'notifications', label: 'الإشعارات', icon: 'M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0' },
+  { to: '/admin/support', key: 'support', label: 'رسائل الدعم', icon: 'M7.5 8.25h9m-9 3h6m-9.75 8.25l1.62-3.24A8.25 8.25 0 1112 20.25H3.75z' },
   { to: '/admin/settings', key: 'settings', label: 'الإعدادات', icon: 'M10.343 3.94c.09-.542.56-.94 1.11-.94h1.093c.55 0 1.02.398 1.11.94l.149.894c.07.424.384.764.78.93.398.164.855.142 1.205-.108l.737-.527a1.125 1.125 0 011.45.12l.773.774c.39.389.44 1.002.12 1.45l-.527.737c-.25.35-.272.806-.107 1.204.165.397.505.71.93.78l.893.15c.543.09.94.56.94 1.109v1.094c0 .55-.397 1.02-.94 1.11l-.894.149c-.424.07-.764.383-.929.78-.165.398-.143.854.107 1.204l.527.738c.32.447.269 1.06-.12 1.45l-.774.773a1.125 1.125 0 01-1.449.12l-.738-.527c-.35-.25-.806-.272-1.203-.107-.397.165-.71.505-.781.929l-.149.894c-.09.542-.56.94-1.11.94h-1.094c-.55 0-1.019-.398-1.11-.94l-.148-.894c-.071-.424-.384-.764-.781-.93-.398-.164-.854-.142-1.204.108l-.738.527c-.447.32-1.06.269-1.45-.12l-.773-.774a1.125 1.125 0 01-.12-1.45l.527-.737c.25-.35.273-.806.108-1.204-.165-.397-.505-.71-.93-.78l-.894-.15c-.542-.09-.94-.56-.94-1.109v-1.094c0-.55.398-1.02.94-1.11l.894-.149c.424-.07.764-.383.93-.78.165-.398.142-.854-.108-1.204l-.526-.738a1.125 1.125 0 01.12-1.45l.773-.773a1.125 1.125 0 011.45-.12l.737.527c.35.25.807.272 1.204.107.397-.165.71-.505.78-.929l.15-.894z' },
   { to: '/admin/managers', key: 'managers', label: 'إدارة المشرفين', icon: 'M7.5 14.25v2.25m3-4.5v4.5m3-6.75v6.75m6-3a4.5 4.5 0 01-9 0m9 0a4.5 4.5 0 11-9 0m9 0c0 1.2-.46 2.29-1.22 3.11M7.5 6.75a2.25 2.25 0 114.5 0 2.25 2.25 0 01-4.5 0z', superOnly: true },
 ]
 
-export default function AdminLayout({ user, onLogout }) {
+export default function AdminLayout({ user, onLogout, capabilities = {} }) {
   const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true))
   const [mobileOpen, setMobileOpen] = useState(false)
   const [userInfo, setUserInfo] = useState(user)
@@ -84,31 +85,40 @@ export default function AdminLayout({ user, onLogout }) {
   }
 
   const linkBase = (end = false) =>
-    `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${end ? '' : ''}`
+    `flex items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors ${end ? '' : ''}`
 
   const navLinkClass = ({ isActive }) =>
     `${linkBase()} ${
       isActive
-        ? 'bg-emerald-500/15 text-white shadow-[inset_0_0_0_1px_rgba(52,211,153,.35)]'
-        : 'text-slate-300 hover:bg-white/5 hover:text-white'
+        ? 'bg-indigo-50 text-indigo-800 font-semibold ring-1 ring-inset ring-indigo-100 after:absolute after:right-0 after:top-2 after:bottom-2 after:w-[3px] after:rounded-l-full after:bg-indigo-600'
+        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
     }`
 
   const renderSidebar = (mobile = false) => (
-    <div className={`${mobile ? 'lg:hidden' : 'hidden lg:flex'} ${mobile ? 'w-72' : 'w-72'} h-full flex-col bg-gradient-to-b from-slate-900 via-slate-900 to-emerald-950 text-white p-4`}>
-      <div className="flex items-center gap-3 px-2 pb-6">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-lg shadow-emerald-900/40">
-          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
-          </svg>
-        </div>
+    <div className={`${mobile ? 'lg:hidden' : 'hidden lg:flex'} w-[min(80vw,280px)] lg:w-[264px] h-full flex-col bg-white text-slate-900 border-l border-slate-200 p-4`}>
+      <div className="flex items-center gap-3 px-2 pb-5 border-b border-slate-100">
+        <img src="/logo.png" alt="دوامك" className="h-10 w-10 rounded-xl object-cover border border-slate-200" />
         <div>
-          <p className="font-black leading-tight text-white">دوماك</p>
-          <p className="text-[11px] text-emerald-300 font-medium">مركز التحكم الإداري</p>
+          <p className="font-bold leading-tight text-slate-900">دوامك</p>
+          <p className="text-[11px] text-slate-500 font-medium mt-1">مركز التحكم الإداري</p>
         </div>
       </div>
 
       <nav className="flex-1 space-y-1 overflow-y-auto">
-        {NAV.filter((item) => !item.superOnly || userInfo?.role === 'super_admin').map((item) => (
+        {NAV.filter((item) => {
+          const capabilityByKey = {
+            subscriptions: 'view_subscriptions',
+            plans: 'manage_plans',
+            upgrades: 'view_upgrade_requests',
+            payments: 'view_payments',
+            audit: 'view_audit_log',
+            support: 'view_support',
+            settings: 'manage_settings',
+            managers: 'manage_admins',
+          }
+          const required = capabilityByKey[item.key]
+          return !required || capabilities[required]
+        }).map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -126,17 +136,17 @@ export default function AdminLayout({ user, onLogout }) {
 
       <div className="mt-4 pt-4 border-t border-white/10 space-y-2">
         <div className="flex items-center gap-3 px-2">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/20 ring-2 ring-emerald-400/40 shrink-0">
-            <span className="text-white font-bold">{userInfo?.name?.charAt(0) || 'م'}</span>
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50 ring-1 ring-indigo-100 shrink-0">
+            <span className="text-indigo-700 font-semibold">{userInfo?.name?.charAt(0) || 'م'}</span>
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-white truncate">{userInfo?.name || 'مشرف'}</p>
-            <p className="text-[11px] text-emerald-300 truncate">{roleLabel(userInfo?.role)}</p>
+            <p className="text-[13px] font-semibold text-slate-800 truncate">{userInfo?.name || 'مشرف'}</p>
+            <p className="text-[11px] text-slate-500 truncate">{roleLabel(userInfo?.role)}</p>
           </div>
         </div>
         <button
           onClick={onLogout}
-          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-300 hover:bg-red-500/15 hover:text-red-300 transition-colors"
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-red-50 hover:text-red-700 transition-colors"
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={1.7}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
@@ -153,7 +163,7 @@ export default function AdminLayout({ user, onLogout }) {
   )
 
   return (
-    <div className="min-h-screen bg-[#f5f7fb] dark:bg-gray-900 text-gray-900 dark:text-white flex" dir="rtl">
+    <div className="min-h-screen bg-[#f6f7f5] dark:bg-gray-950 text-gray-900 dark:text-white flex" dir="rtl">
       <aside className="hidden lg:flex h-screen sticky top-0 shrink-0">{renderSidebar()} </aside>
 
       {mobileOpen && (
@@ -173,7 +183,7 @@ export default function AdminLayout({ user, onLogout }) {
           </div>
         )}
 
-        <header className="bg-white/90 dark:bg-gray-900/90 backdrop-blur-md border-b border-gray-200/80 dark:border-gray-700 h-16 flex items-center justify-between px-4 md:px-6 sticky top-0 z-40">
+        <header className="bg-white dark:bg-gray-900 border-b border-[#e7e9e5] dark:border-gray-800 h-16 flex items-center justify-between px-4 md:px-6 sticky top-0 z-40">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}

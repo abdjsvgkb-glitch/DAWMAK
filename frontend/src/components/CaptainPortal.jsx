@@ -317,7 +317,7 @@ function CaptainPortal({ user }) {
               {delivery.order?.client && (
                 <p>👤 {delivery.order.client.name}</p>
               )}
-              <p>💰 ${delivery.order?.total_amount?.toFixed(2)}</p>
+              <p>💰 ${parseFloat(delivery.order?.total_amount || 0).toFixed(2)}</p>
               <p>📅 {delivery.assigned_at}</p>
               {delivery.pharmacy_name && (
                 <p>🏥 {delivery.pharmacy_name}{delivery.pharmacy_address ? ` — ${delivery.pharmacy_address}` : ''}</p>

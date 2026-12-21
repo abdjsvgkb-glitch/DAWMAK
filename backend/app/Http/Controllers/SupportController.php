@@ -3,6 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\SupportMessage;
+use App\Models\User;
+use App\Notifications\AppNotification;
+use App\Services\AdminEventService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -30,6 +33,27 @@ class SupportController extends Controller
             'message' => $request->message,
             'status' => 'open',
         ]);
+
+        $customer = Auth::user();
+        $admins = User::whereIn('role', ['super_admin', 'admin', 'support_admin'])->get();
+        foreach ($admins as $admin) {
+            $admin->notify(new AppNotification(
+                'support_request',
+                'رسالة دعم جديدة',
+                $customer->name . ' أرسل رسالة دعم: ' . $message->subject,
+                '/admin/support',
+            ));
+        }
+
+        app(AdminEventService::class)->record(
+            'support.requested',
+            'رسالة دعم جديدة',
+            $customer->name . ' أرسل رسالة دعم: ' . $message->subject,
+            $customer,
+            ['support_message_id' => $message->id],
+            '/admin/support',
+            'support.requested:' . $message->id,
+        );
 
         return response()->json($message, 201);
     }

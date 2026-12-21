@@ -8,6 +8,8 @@ use App\Models\User;
 use App\Models\Payment;
 use App\Models\UpgradeRequest;
 use App\Models\AuditLog;
+use App\Models\AdminEvent;
+use App\Models\SupportMessage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -70,6 +72,82 @@ class AdminPortalTest extends TestCase
             ->assertJsonPath('stats.total_users', 2)
             ->assertJsonPath('stats.pharmacies', 1)
             ->assertJsonPath('stats.drug_stores', 1);
+    }
+
+    public function test_legacy_admin_role_uses_admin_portal_without_super_admin_capabilities(): void
+    {
+        $admin = $this->makeAdmin('admin');
+
+        $this->actingAs($admin, 'sanctum')->getJson('/api/admin/me')
+            ->assertOk()
+            ->assertJsonPath('capabilities.is_full_admin', true)
+            ->assertJsonPath('capabilities.manage_admins', false)
+            ->assertJsonPath('capabilities.view_users', true);
+
+        $this->actingAs($admin, 'sanctum')->getJson('/api/admin/dashboard')->assertOk();
+    }
+
+    public function test_support_admin_user_detail_does_not_include_financial_or_global_audit_data(): void
+    {
+        $support = $this->makeAdmin('support_admin');
+        $target = $this->makeUser();
+
+        $this->actingAs($support, 'sanctum')->getJson("/api/admin/manage/users/{$target->id}")
+            ->assertOk()
+            ->assertJsonPath('user.id', $target->id)
+            ->assertJsonPath('subscription.plan.id', $this->trialPlanId())
+            ->assertJsonMissingPath('payments')
+            ->assertJsonMissingPath('audit_log')
+            ->assertJsonMissingPath('subscription.plan.monthly_price');
+    }
+
+    public function test_support_admin_cannot_read_global_audit_log(): void
+    {
+        $support = $this->makeAdmin('support_admin');
+
+        $this->actingAs($support, 'sanctum')->getJson('/api/admin/manage/audit-log')
+            ->assertForbidden();
+    }
+
+    public function test_support_notifications_hide_billing_events_but_keep_support_events(): void
+    {
+        $support = $this->makeAdmin('support_admin');
+        AdminEvent::create(['type' => 'payment.requested', 'title' => 'دفع', 'message' => 'بيانات مالية']);
+        AdminEvent::create(['type' => 'support.requested', 'title' => 'طلب دعم', 'message' => 'طلب مساعدة']);
+
+        $this->actingAs($support, 'sanctum')->getJson('/api/admin/manage/notifications')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.type', 'support.requested');
+    }
+
+    public function test_support_admin_can_view_and_reply_to_support_messages_only(): void
+    {
+        $supportAdmin = $this->makeAdmin('support_admin');
+        $owner = $this->makeUser();
+        $message = SupportMessage::create([
+            'user_id' => $owner->id,
+            'subject' => 'طلب مساعدة',
+            'message' => 'لا أستطيع إضافة منتج.',
+            'status' => 'open',
+        ]);
+
+        $this->actingAs($supportAdmin, 'sanctum')->getJson('/api/admin/manage/support')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $message->id)
+            ->assertJsonPath('data.0.user.id', $owner->id);
+
+        $this->actingAs($supportAdmin, 'sanctum')->postJson("/api/admin/manage/support/{$message->id}/reply", ['reply' => 'تم حل المشكلة.'])
+            ->assertOk();
+        $this->assertDatabaseHas('support_messages', ['id' => $message->id, 'reply' => 'تم حل المشكلة.', 'status' => 'replied']);
+
+        $this->actingAs($supportAdmin, 'sanctum')->getJson('/api/admin/manage/payments')->assertForbidden();
+        $this->actingAs($supportAdmin, 'sanctum')->postJson('/api/admin/manage/support/' . ($message->id + 100) . '/reply', ['reply' => 'رد'])->assertNotFound();
+    }
+
+    private function trialPlanId(): int
+    {
+        return (int) Plan::where('is_trial', true)->value('id');
     }
 
     public function test_support_admin_cannot_perform_sensitive_actions(): void
@@ -240,5 +318,42 @@ class AdminPortalTest extends TestCase
         $this->actingAs($admin, 'sanctum')->postJson('/api/admin/manage/payments', [
             'user_id' => $target->id,
         ])->assertStatus(422);
+    }
+
+    public function test_admin_can_send_an_in_app_notification_to_one_account(): void
+    {
+        $admin = $this->makeAdmin();
+        $target = $this->makeUser();
+
+        $this->actingAs($admin, 'sanctum')->postJson('/api/admin/manage/notifications', [
+            'audience' => 'user', 'user_id' => $target->id, 'type' => 'info',
+            'title' => 'تحديث مهم', 'message' => 'تم تحديث موعد الصيانة.', 'link' => '/subscription',
+        ])->assertCreated()->assertJsonPath('recipients', 1);
+
+        $this->assertSame(1, $target->fresh()->notifications()->count());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'notification.broadcast']);
+    }
+
+    public function test_admin_notification_rejects_external_redirect_links(): void
+    {
+        $admin = $this->makeAdmin();
+        $target = $this->makeUser();
+
+        $this->actingAs($admin, 'sanctum')->postJson('/api/admin/manage/notifications', [
+            'audience' => 'user', 'user_id' => $target->id, 'type' => 'warning',
+            'title' => 'تنبيه', 'message' => 'يرجى مراجعة حسابك.', 'link' => '//example.com',
+        ])->assertStatus(422);
+        $this->assertSame(0, $target->fresh()->notifications()->count());
+    }
+
+    public function test_expired_account_can_still_open_support_and_send_a_message(): void
+    {
+        $user = $this->makeUser('pharmacy');
+        $user->subscriptions()->latest('id')->first()->update(['ends_at' => today()->subDay()->toDateString()]);
+
+        $this->actingAs($user, 'sanctum')->getJson('/api/support/messages')->assertOk();
+        $this->actingAs($user, 'sanctum')->postJson('/api/support/messages', [
+            'subject' => 'مساعدة بالاشتراك', 'message' => 'أحتاج متابعة تجديد الحساب.',
+        ])->assertCreated();
     }
 }

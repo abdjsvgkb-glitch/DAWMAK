@@ -8,19 +8,19 @@ const { accounts } = __cfg
 const api = __cfg.backendApi
 
 async function createOrderPair(request, stamp, { clientId } = {}) {
-  const phA = accounts.pharmacyA
   const ds = accounts.drugStore
   const orderIds = []
   for (const method of ['cash', 'credit']) {
     const body = {
       customer_name: `QA Order ${method} ${stamp}`,
       customer_phone: '07700004444',
+      drug_store_id: Number(ds.id),
       supplier_id: ds.id,
       items: [{ product_id: accounts.productDS.id, quantity: 1 }],
       payment_method: method,
     }
 if (method === 'credit') body.client_id = String(clientId)
-    const order = await apiRequest(request, 'POST', `${api}/orders`, { token: phA.token, body })
+    const order = await apiRequest(request, 'POST', `${api}/orders`, { token: ds.token, body })
     expect(order.status).toBe(201)
     orderIds.push({ method, id: order.data.id ?? order.data.order?.id })
   }
@@ -34,7 +34,7 @@ test('merchant order lifecycle via API (accept/approve/start/complete)', async (
   const stamp = Date.now().toString(36)
 
   const client = await apiRequest(request, 'POST', `${api}/clients`, {
-    token: phA.token, body: { name: `QA Client ${stamp}`, phone: '07700003333' },
+    token: ds.token, body: { name: `QA Client ${stamp}`, phone: '07700003333' },
   })
   expect(client.status).toBe(201)
   const clientId = client.data.id ?? client.data.client_id
@@ -60,7 +60,7 @@ test('merchant order lifecycle via API (accept/approve/start/complete)', async (
     expect(complete.ok).toBe(true)
   }
 
-  const orders = await apiRequest(request, 'GET', `${api}/orders`, { token: phA.token })
+  const orders = await apiRequest(request, 'GET', `${api}/orders`, { token: ds.token })
   expect(orders.status).toBe(200)
   const blob = JSON.stringify(orders.data)
   expect(blob).toContain('cash')
@@ -73,16 +73,20 @@ test('supplier UI renders pending order with Accept control', async ({ page, req
   const ds = accounts.drugStore
   const stamp = Date.now().toString(36)
   const client = await apiRequest(request, 'POST', `${api}/clients`, {
-    token: accounts.pharmacyA.token, body: { name: `QA Client UI ${stamp}`, phone: '07700005555' },
+    token: ds.token, body: { name: `QA Client UI ${stamp}`, phone: '07700005555' },
   })
   const orderId = (await createOrderPair(request, stamp, { clientId: client.data.id ?? client.data.client_id }))[0].id
+  const approve = await apiRequest(request, 'PATCH', `${api}/supplier/orders/${orderId}/approve`, {
+    token: ds.token, body: { supplier_id: accounts.supplier.id },
+  })
+  expect(approve.ok).toBe(true)
 
-  await loginViaUI(page, ds.email, ds.password)
+  await loginViaUI(page, accounts.supplier.email, accounts.supplier.password)
   await page.goto('/supplier/orders')
   await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {})
   await expect(page.getByRole('button', { name: new RegExp(`طلبية #${orderId}`) }).first()).toBeVisible({ timeout: 30_000 })
   await page.getByRole('button', { name: new RegExp(`طلبية #${orderId}`) }).first().click()
-  await expect(page.getByRole('button', { name: 'اعتماد الطلب وتحديد المجهز' }).first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('button', { name: 'قبول الطلبية' }).first()).toBeVisible({ timeout: 15_000 })
   await audit.screenshot('supplier-orders-pending')
   await audit.end()
 })

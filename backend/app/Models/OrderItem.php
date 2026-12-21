@@ -22,6 +22,8 @@ class OrderItem extends Model
     protected $casts = [
         'is_prepared' => 'boolean',
         'is_bonus' => 'boolean',
+        'price' => 'float',
+        'quantity' => 'integer',
     ];
 
     public function order()

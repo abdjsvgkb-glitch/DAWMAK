@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
+use App\Models\AdminEvent;
+use App\Models\AdminEventDelivery;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Models\SupportMessage;
 use App\Models\User;
 use App\Models\UpgradeRequest;
 use App\Notifications\AppNotification;
@@ -46,18 +49,7 @@ class AdminPortalController extends Controller
         $u = $this->me();
         return response()->json([
             'user' => $u,
-            'capabilities' => [
-                'is_admin' => AdminAuthorization::isAdmin($u),
-                'is_full_admin' => AdminAuthorization::isFullAdmin($u),
-                'manage_users' => AdminAuthorization::isFullAdmin($u),
-                'manage_plans' => AdminAuthorization::isFullAdmin($u),
-                'manage_payments' => AdminAuthorization::isFullAdmin($u),
-                'manage_upgrades' => AdminAuthorization::isFullAdmin($u),
-                'impersonate' => AdminAuthorization::isFullAdmin($u),
-                'manage_settings' => AdminAuthorization::isFullAdmin($u),
-                'manage_admins' => AdminAuthorization::isSuperAdmin($u),
-                'view_audit_log' => true,
-            ],
+            'capabilities' => AdminAuthorization::capabilities($u),
         ]);
     }
 
@@ -154,7 +146,7 @@ class AdminPortalController extends Controller
             ];
         });
 
-        return response()->json([
+        $payload = [
             'stats' => [
                 'total_users' => $totalUsers,
                 'pharmacies' => $pharmacies,
@@ -174,7 +166,20 @@ class AdminPortalController extends Controller
             'recent_activity' => $recent,
             'expiring_subscriptions' => $expiringSubs,
             'pending_upgrade_requests' => $pendingUpgradeList,
-        ]);
+        ];
+
+        if (!AdminAuthorization::can(Auth::user(), 'view.payments')) {
+            unset($payload['stats']['monthly_revenue'], $payload['stats']['yearly_revenue'], $payload['stats']['pending_payments']);
+            unset($payload['revenue_chart']);
+        }
+        if (!AdminAuthorization::can(Auth::user(), 'view.upgrade_requests')) {
+            unset($payload['stats']['pending_upgrades'], $payload['pending_upgrade_requests']);
+        }
+        if (!AdminAuthorization::can(Auth::user(), 'view.audit_log')) {
+            unset($payload['recent_activity']);
+        }
+
+        return response()->json($payload);
     }
 
     // ─────────────────────────────── USERS ─────────────────────────────
@@ -241,17 +246,27 @@ class AdminPortalController extends Controller
                 'suspended_at' => $user->suspended_at,
             ],
             'subscription' => $this->subscriptionDetail($user),
-            'payments' => Payment::with('plan')->where('user_id', $id)->orderBy('created_at', 'desc')->get(),
             'orders_summary' => $this->ordersSummary($user),
             'branches' => $user->role === 'pharmacy'
                 ? \App\Models\Warehouse::where('user_id', $id)->get(['id', 'name', 'is_main', 'is_active'])
                 : [],
-            'audit_log' => AuditLog::where('target_type', 'user')->where('target_id', $id)
-                ->orderBy('created_at', 'desc')->get(['actor_name', 'action', 'target_label', 'metadata', 'created_at']),
         ];
 
-        if (Auth::user()->role === 'store' || $user->role === 'store') {
-            // nothing extra
+        if (AdminAuthorization::can(Auth::user(), 'view.payments')) {
+            $data['payments'] = Payment::with('plan')->where('user_id', $id)->orderBy('created_at', 'desc')->get();
+        }
+        if (AdminAuthorization::can(Auth::user(), 'view.audit_log')) {
+            $data['audit_log'] = AuditLog::where('target_type', 'user')->where('target_id', $id)
+                ->orderBy('created_at', 'desc')->get(['actor_name', 'action', 'target_label', 'metadata', 'created_at']);
+        }
+        if (AdminAuthorization::can(Auth::user(), 'view.payments')) {
+            $data['email_summary'] = [
+                'events' => AdminEvent::where('account_user_id', $user->id)->count(),
+                'skipped' => AdminEvent::where('account_user_id', $user->id)->where('email_status', 'skipped')->count(),
+                'sent' => AdminEventDelivery::whereHas('event', fn ($q) => $q->where('account_user_id', $user->id))->where('status', 'sent')->count(),
+                'queued' => AdminEventDelivery::whereHas('event', fn ($q) => $q->where('account_user_id', $user->id))->whereIn('status', ['queued', 'pending'])->count(),
+                'failed' => AdminEventDelivery::whereHas('event', fn ($q) => $q->where('account_user_id', $user->id))->where('status', 'failed')->count(),
+            ];
         }
 
         return response()->json($data);
@@ -264,9 +279,22 @@ class AdminPortalController extends Controller
             return null;
         }
         $computed = SubscriptionService::statusOf($sub);
+        $plan = $sub->plan;
+        $planData = AdminAuthorization::can(Auth::user(), 'view.payments')
+            ? $plan
+            : ($plan ? [
+                'id' => $plan->id,
+                'name' => $plan->name,
+                'limits' => $plan->limits,
+                'max_products' => $plan->max_products,
+                'max_users' => $plan->max_users,
+                'max_branches' => $plan->max_branches,
+                'max_warehouses' => $plan->max_warehouses,
+            ] : null);
+
         return [
             'id' => $sub->id,
-            'plan' => $sub->plan,
+            'plan' => $planData,
             'status' => $sub->status,
             'computed_status' => $computed['status'],
             'starts_at' => $sub->starts_at,
@@ -277,13 +305,73 @@ class AdminPortalController extends Controller
 
     private function ordersSummary(User $user): array
     {
+        $placedOrders = $user->pharmacyOrders();
+        $receivedOrders = $user->drugStoreOrders();
+        $assignedOrders = $user->supplierOrders();
+        $latestOrderAt = collect([
+            (clone $placedOrders)->max('created_at'),
+            (clone $receivedOrders)->max('created_at'),
+            (clone $assignedOrders)->max('created_at'),
+        ])->filter()->sort()->last();
+        $latestProductAt = $user->products()->max('updated_at');
+        $activityAt = collect([$user->last_login, $latestOrderAt, $latestProductAt, $user->created_at])
+            ->filter()
+            ->map(fn ($date) => \Illuminate\Support\Carbon::parse($date))
+            ->sortBy(fn ($date) => $date->getTimestamp())
+            ->last()?->toISOString();
+
         return [
-            'pharmacy_orders' => $user->role === 'pharmacy' ? $user->pharmacyOrders()->count() : 0,
-            'drug_store_orders' => $user->role === 'drug_store' ? $user->drugStoreOrders()->count() : 0,
+            'orders_placed' => $placedOrders->count(),
+            'orders_received' => $receivedOrders->count(),
+            'orders_assigned' => $assignedOrders->count(),
             'products' => $user->products()->count(),
+            'marketplace_listings' => $user->marketplaceListings()->count(),
+            'warehouses' => \App\Models\Warehouse::where('user_id', $user->id)->count(),
             'subordinates' => $user->subordinates()->count(),
             'clients' => \App\Models\Client::where('user_id', $user->id)->count(),
+            'last_order_at' => $latestOrderAt,
+            'last_product_at' => $latestProductAt,
+            'last_activity_at' => $activityAt,
         ];
+    }
+
+    public function supportMessages(Request $request)
+    {
+        if (!AdminAuthorization::can($request->user(), 'view.support')) {
+            abort(403, 'لا تملك صلاحية عرض رسائل الدعم.');
+        }
+
+        $query = SupportMessage::with('user:id,name,email,phone,role')
+            ->orderByRaw("CASE status WHEN 'open' THEN 0 ELSE 1 END")
+            ->latest('id');
+        if ($request->filled('status') && in_array($request->status, ['open', 'replied', 'closed'], true)) {
+            $query->where('status', $request->status);
+        }
+
+        return response()->json($query->paginate(min(100, max(1, (int) $request->input('per_page', 20)))));
+    }
+
+    public function replySupportMessage(Request $request, int $id)
+    {
+        if (!AdminAuthorization::can($request->user(), 'reply.support')) {
+            abort(403, 'لا تملك صلاحية الرد على رسائل الدعم.');
+        }
+
+        $validated = $request->validate(['reply' => 'required|string|max:5000']);
+        $message = SupportMessage::with('user')->findOrFail($id);
+        $message->update(['reply' => trim($validated['reply']), 'status' => 'replied']);
+        $message->user?->notify(new AppNotification(
+            'support_reply',
+            'وصلك رد من الدعم',
+            'تم الرد على طلب الدعم: ' . $message->subject,
+            '/support'
+        ));
+
+        AuditLogger::log('support.reply', 'support_message', $message->id, $message->subject, [
+            'support_user_id' => $message->user_id,
+        ]);
+
+        return response()->json(['message' => 'تم حفظ الرد.', 'support' => $message->fresh()->load('user:id,name,email,phone,role')]);
     }
 
     // ─────────────────────────────── USER ACTIONS ─────────────────────
@@ -694,7 +782,7 @@ class AdminPortalController extends Controller
             'user_id' => 'required|exists:users,id',
             'amount' => 'required|numeric|min:0.01',
             'currency' => 'nullable|string|max:10',
-            'method' => 'required|in:manual,cash,bank,gateway',
+            'method' => 'required|in:manual,cash,bank',
             'status' => 'required|in:pending,paid',
             'plan_id' => 'nullable|exists:plans,id',
             'subscription_id' => 'nullable|exists:subscriptions,id',
@@ -756,37 +844,45 @@ class AdminPortalController extends Controller
             }
         }
 
+        $periodDays = $days ?: ((($data['billing'] ?? $payment->billing) === 'yearly') ? 365 : ($plan->duration_days ?: 30));
         if ($sub) {
-            if ($days > 0) {
-                $this->subscriptions->extend($sub, $days);
+            if ($sub->status === 'active' && $sub->plan_id === $plan->id) {
+                $this->subscriptions->extend($sub, $periodDays);
             } else {
-                $this->subscriptions->changePlan($sub, $plan);
+                $this->subscriptions->changePlan($sub, $plan, $periodDays);
             }
         } else {
-            $this->subscriptions->activate($user, $plan, $days ?: ($plan->duration_days ?: 30));
+            $this->subscriptions->activate($user, $plan, $periodDays);
         }
     }
 
     public function paymentDecision(Request $request, $id)
     {
         $this->guardFull();
-        $request->validate(['action' => 'required|in:approve,reject,refund']);
-        $payment = Payment::with('user')->findOrFail($id);
+        $request->validate(['action' => 'required|in:approve,reject']);
 
-        return DB::transaction(function () use ($payment, $request) {
+        return DB::transaction(function () use ($id, $request) {
+            $payment = Payment::with('user')->lockForUpdate()->findOrFail($id);
             $action = $request->action;
-            if ($action === 'approve' && $payment->status !== 'paid') {
+            if ($payment->method !== 'manual') {
+                return response()->json(['message' => 'تأكيد دفعات البوابة يصل من مزود الدفع فقط.'], 422);
+            }
+            if ($payment->status !== 'pending') {
+                return response()->json(['message' => 'تمت معالجة طلب الدفع مسبقاً.'], 422);
+            }
+            if ($action === 'approve') {
                 $payment->update(['status' => 'paid', 'paid_at' => now()]);
-                $this->applyPaidPayment($payment->user, ['plan_id' => $payment->plan_id], $payment);
+                $this->applyPaidPayment($payment->user, ['plan_id' => $payment->plan_id, 'billing' => $payment->billing], $payment);
                 $message = 'تم اعتماد الدفعة وتفعيل الاشتراك.';
-            } elseif ($action === 'reject') {
+            } else {
                 $payment->update(['status' => 'rejected']);
                 $message = 'تم رفض الدفعة.';
-            } elseif ($action === 'refund') {
-                $payment->update(['status' => 'refunded']);
-                $message = 'تم استرداد الدفعة.';
-            } else {
-                return response()->json(['message' => 'الدفعة معتمدة مسبقاً.'], 422);
+                $payment->user?->notify(new AppNotification(
+                    'payment_rejected',
+                    'لم يتم اعتماد طلب الدفع',
+                    'لم يتم اعتماد طلب دفع الاشتراك. تواصل مع الدعم إذا كنت قد أتممت التحويل.',
+                    '/subscription'
+                ));
             }
 
             AuditLogger::log('payment.' . $action, 'payment', $payment->id, $payment->user?->name, [
@@ -796,6 +892,49 @@ class AdminPortalController extends Controller
 
             return response()->json(['message' => $message, 'payment' => $payment->fresh(['user', 'plan'])]);
         });
+    }
+
+    public function sendNotification(Request $request)
+    {
+        $this->guardFull();
+        $data = $request->validate([
+            'audience' => 'required|in:all,user',
+            'user_id' => 'required_if:audience,user|nullable|integer|exists:users,id',
+            'title' => 'required|string|min:3|max:120',
+            'message' => 'required|string|min:3|max:2000',
+            'type' => 'required|in:info,warning,success',
+            'link' => ['nullable', 'string', 'max:255', function ($attribute, $value, $fail) {
+                if ($value !== null && (!str_starts_with($value, '/') || str_starts_with($value, '//'))) {
+                    $fail('الرابط يجب أن يكون مساراً داخلياً داخل التطبيق.');
+                }
+            }],
+        ]);
+
+        $query = User::whereIn('role', ['pharmacy', 'drug_store', 'store', 'supplier', 'cashier', 'worker', 'captain'])
+            ->whereNull('suspended_at');
+        if ($data['audience'] === 'user') {
+            $query->whereKey($data['user_id']);
+            if (!$query->exists()) {
+                return response()->json(['message' => 'الحساب غير نشط أو غير متاح لاستلام الإشعار.'], 422);
+            }
+        }
+
+        $sent = 0;
+        $query->orderBy('id')->chunkById(200, function ($users) use ($data, &$sent) {
+            foreach ($users as $user) {
+                $user->notify(new AppNotification($data['type'], trim($data['title']), trim($data['message']), $data['link'] ?? null));
+                $sent++;
+            }
+        });
+
+        AuditLogger::log('notification.broadcast', 'notification', null, $data['title'], [
+            'audience' => $data['audience'],
+            'user_id' => $data['user_id'] ?? null,
+            'recipient_count' => $sent,
+            'type' => $data['type'],
+        ]);
+
+        return response()->json(['message' => 'تم إرسال الإشعار.', 'recipients' => $sent], 201);
     }
 
     // ─────────────────────────────── UPGRADE REQUESTS ─────────────────
@@ -933,23 +1072,48 @@ class AdminPortalController extends Controller
     }
 
     // ─────────────────────────────── NOTIFICATIONS & SETTINGS ────────
-    public function adminNotifications()
+    public function adminNotifications(Request $request)
     {
         $admins = User::whereIn('role', ['admin', 'super_admin', 'support_admin'])->get();
-        // Aggregate recent admin-scoped notifications.
-        $items = \DB::table('notifications')
+        $legacy = \DB::table('notifications')
             ->whereIn('notifiable_id', $admins->pluck('id'))
             ->where('notifiable_type', \App\Models\User::class)
             ->orderBy('created_at', 'desc')
-            ->limit(30)
             ->get()
             ->map(fn ($n) => [
                 'id' => $n->id,
                 'type' => json_decode($n->data, true)['type'] ?? 'info',
                 'title' => json_decode($n->data, true)['title'] ?? '',
                 'message' => json_decode($n->data, true)['message'] ?? '',
+                'action_url' => json_decode($n->data, true)['link'] ?? null,
                 'created_at' => $n->created_at,
+                'source' => 'notification',
             ]);
+
+        $eventsQuery = AdminEvent::with(['account:id,name,role', 'deliveries:id,admin_event_id,status,sent_at'])
+            ->latest('id');
+        if (AdminAuthorization::isSupportAdmin($request->user())) {
+            $eventsQuery->whereIn('type', ['support', 'support.requested', 'support.escalated']);
+            $supportTypes = ['support', 'support_request', 'support_ticket', 'account.message'];
+            $legacy = $legacy->filter(fn ($item) => in_array($item['type'], $supportTypes, true));
+        }
+
+        $events = $eventsQuery->limit(50)->get()->map(fn ($event) => [
+            'id' => 'event-' . $event->id,
+            'type' => $event->type,
+            'title' => $event->title,
+            'message' => $event->message,
+            'action_url' => $event->action_url,
+            'created_at' => $event->created_at,
+            'source' => 'event',
+            'account' => $event->account ? ['id' => $event->account->id, 'name' => $event->account->name, 'role' => $event->account->role] : null,
+            'email_status' => AdminAuthorization::can($request->user(), 'view.payments') ? $event->email_status : null,
+            'email_deliveries' => AdminAuthorization::can($request->user(), 'view.payments')
+                ? $event->deliveries->groupBy('status')->map->count()
+                : null,
+        ]);
+
+        $items = $events->concat($legacy)->sortByDesc('created_at')->take(50)->values();
 
         return response()->json($items);
     }

@@ -27,6 +27,11 @@ class Product extends Model
         'image_path',
     ];
 
+    protected $casts = [
+        'price' => 'float',
+        'quantity' => 'integer',
+    ];
+
     public function user()
     {
         return $this->belongsTo(User::class);

@@ -27,6 +27,7 @@ test.describe('Flow 1 — Authentication (login / register)', () => {
 
       await page.getByPlaceholder('أدخل الاسم الكامل').fill('Audit UI Registrant')
       await page.getByPlaceholder('example@email.com').fill(email)
+      await page.getByPlaceholder('07701234567').fill(`077${String(Date.now()).slice(-8)}`)
       await page.getByPlaceholder('••••••••').fill('Audit-pass-123!')
       await page.getByPlaceholder('أعد كتابة كلمة المرور').fill('Audit-pass-123!')
       await page.getByRole('button', { name: /صيدلية/ }).first().click()
@@ -34,7 +35,7 @@ test.describe('Flow 1 — Authentication (login / register)', () => {
 
       await page.waitForURL((u) => u.pathname === '/dashboard', { timeout: 25_000 })
       // pharmacy home: quick actions landing
-      await expect(page.getByText('بيع سريع', { exact: true })).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByText('بيع جديد', { exact: true })).toBeVisible({ timeout: 20_000 })
       await audit.screenshot('registered-pharmacy')
     } finally { await audit.end() }
   })
@@ -43,8 +44,9 @@ test.describe('Flow 1 — Authentication (login / register)', () => {
     const audit = startAudit(page, { testInfo, flow: '1.3-admin-login' })
     try {
       await loginViaUI(page, accounts.admin.email, accounts.admin.password)
-      await page.waitForURL((u) => u.pathname === '/admin/dashboard')
-      await expect(page.getByRole('heading', { name: 'لوحة تحكم المدير' })).toBeVisible()
+      // The consolidated admin portal uses /admin as its dashboard route.
+      await page.waitForURL((u) => u.pathname === '/admin')
+      await expect(page.getByRole('heading', { name: 'نظرة عامة' })).toBeVisible()
       audit.gotAdmin = true
       await audit.screenshot('admin-login')
     } finally { await audit.end() }

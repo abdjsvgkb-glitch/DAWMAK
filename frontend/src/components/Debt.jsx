@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import axios from '../axios.js'
+import { fmtIQD, fmtUSD } from '../utils/money'
 
 function Debt({ user, usdRate }) {
   const [clients, setClients] = useState([])
@@ -24,9 +25,7 @@ function Debt({ user, usdRate }) {
   const [clientHistoryLoading, setClientHistoryLoading] = useState(false)
   const [paying, setPaying] = useState(false)
 
-  const rate = usdRate || 1500
-  const fmtIQD = (v) => `${Math.round((parseFloat(v) || 0) * rate).toLocaleString('en-US')} د.ع`
-  const fmtUSD = (v) => `$${parseFloat(v || 0).toFixed(2)}`
+  const rate = usdRate || 1
 
   useEffect(() => {
     Promise.all([fetchClients(), fetchDebts(), fetchOrderDebts()]).finally(() => setLoading(false))

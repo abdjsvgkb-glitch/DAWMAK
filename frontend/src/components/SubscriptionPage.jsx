@@ -213,9 +213,12 @@ function SubscriptionPage({ user, onUpgraded }) {
   }
 
   const subscription = myData?.subscription
-  const isActive = subscription && subscription.status === 'active' && new Date(subscription.ends_at) >= new Date()
+  const endDate = subscription?.ends_at ? new Date(`${String(subscription.ends_at).slice(0, 10)}T00:00:00`) : null
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const isActive = subscription && subscription.status === 'active' && endDate && endDate >= today
   const daysLeft = subscription && isActive
-    ? Math.max(0, Math.ceil((new Date(subscription.ends_at) - new Date()) / 86400000))
+    ? Math.max(0, Math.ceil((endDate - today) / 86400000))
     : 0
 
   const currentPlanId = subscription?.plan_id
@@ -269,7 +272,7 @@ function SubscriptionPage({ user, onUpgraded }) {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-10">
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-7 md:space-y-10">
 
       {/* ===== Header ===== */}
       <header className="text-center space-y-3">
@@ -301,7 +304,7 @@ function SubscriptionPage({ user, onUpgraded }) {
           </>
         ) : accountType === 'drug_store' ? (
           <>
-            <h1 className="text-3xl sm:text-4xl font-black text-gray-900 dark:text-white">اشتراكات المذاخر</h1>
+            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white">اشتراكات المذاخر</h1>
             <p className="max-w-xl mx-auto text-gray-500 dark:text-gray-400 font-medium leading-relaxed">
               اختر خطة المذخر التي تناسب حجم عملك، واستفد من مزايا متكاملة مع خصم سنوي يصل إلى 20٪.
             </p>
@@ -433,7 +436,7 @@ function SubscriptionPage({ user, onUpgraded }) {
           return (
             <div
               key={plan.id}
-              className={`relative flex flex-col rounded-3xl shadow-soft transition-all duration-200 hover:-translate-y-1 hover:shadow-elevated ${
+              className={`relative flex flex-col rounded-2xl shadow-soft transition-all duration-200 hover:shadow-elevated ${
                 isRecommended
                   ? 'border-2 border-accent-500 bg-gradient-to-b from-accent-50 to-white dark:from-accent-500/10 dark:to-brand-900 ring-1 ring-accent-500/20'
                   : isCurrent
@@ -452,7 +455,7 @@ function SubscriptionPage({ user, onUpgraded }) {
                 </span>
               )}
 
-              <div className="p-6 sm:p-7 flex flex-col flex-1">
+              <div className="p-4 sm:p-6 flex flex-col flex-1">
                 <div className="flex items-center justify-between mb-1">
                   <h3 className={`text-xl sm:text-2xl font-black ${isRecommended ? 'text-accent-700 dark:text-accent-300' : 'text-gray-900 dark:text-white'}`}>
                     {plan.name}
@@ -473,9 +476,9 @@ function SubscriptionPage({ user, onUpgraded }) {
                     <>
                       <div className="flex items-baseline gap-1.5 flex-wrap">
                         {yearlyTotalIqd(plan) === 0 ? (
-                          <span className="text-3xl sm:text-4xl font-black text-gray-900 dark:text-white">مجاني</span>
+                          <span className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white">مجاني</span>
                         ) : (
-                          <span className={`text-3xl sm:text-4xl font-black ${isRecommended ? 'text-accent-700 dark:text-accent-300' : 'text-brand-900 dark:text-white'}`}>
+                          <span className={`text-2xl sm:text-3xl font-black ${isRecommended ? 'text-accent-700 dark:text-accent-300' : 'text-brand-900 dark:text-white'}`}>
                             {fmtNum(yearlyTotalIqd(plan))} <span className="text-base font-bold text-gray-500 dark:text-gray-400">{currency}</span>
                           </span>
                         )}
@@ -495,9 +498,9 @@ function SubscriptionPage({ user, onUpgraded }) {
                   ) : (
                     <div className="flex items-baseline gap-1.5 flex-wrap">
                       {monthlyIqd(plan) === 0 ? (
-                        <span className="text-3xl sm:text-4xl font-black text-gray-900 dark:text-white">مجاني</span>
+                        <span className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white">مجاني</span>
                       ) : (
-                        <span className={`text-3xl sm:text-4xl font-black ${isRecommended ? 'text-accent-700 dark:text-accent-300' : 'text-brand-900 dark:text-white'}`}>
+                        <span className={`text-2xl sm:text-3xl font-black ${isRecommended ? 'text-accent-700 dark:text-accent-300' : 'text-brand-900 dark:text-white'}`}>
                           {fmtNum(monthlyIqd(plan))} <span className="text-base font-bold text-gray-500 dark:text-gray-400">{currency}</span>
                         </span>
                       )}

@@ -63,12 +63,41 @@ class AdminAuthorization
         // support_admin allowed capabilities
         $supportAllowed = [
             'view.users',
-            'view.subscriptions',
-            'view.payments',
-            'view.upgrade_requests',
-            'view.audit_log',
+            'view.user_usage',
+            'view.user_subscriptions',
+            'view.notifications',
+            'view.support',
             'reply.support',
         ];
         return in_array($capability, $supportAllowed, true);
+    }
+
+    public static function capabilities(?User $user): array
+    {
+        $admin = self::isAdmin($user);
+        $full = self::isFullAdmin($user);
+
+        return [
+            'is_admin' => $admin,
+            'is_full_admin' => $full,
+            'view_users' => $admin,
+            'view_user_usage' => $admin,
+            'view_user_subscriptions' => $admin,
+            'view_subscriptions' => $full,
+            'view_payments' => $full,
+            'view_upgrade_requests' => $full,
+            'view_support' => $admin,
+            'reply_support' => $admin,
+            'view_audit_log' => $full,
+            'view_notifications' => $admin,
+            'manage_users' => $full,
+            'manage_plans' => $full,
+            'manage_payments' => $full,
+            'send_notifications' => $full,
+            'manage_upgrades' => $full,
+            'impersonate' => $full,
+            'manage_settings' => $full,
+            'manage_admins' => self::isSuperAdmin($user),
+        ];
     }
 }

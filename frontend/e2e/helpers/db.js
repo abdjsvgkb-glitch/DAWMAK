@@ -14,7 +14,9 @@ const PG_PORT = process.env.PW_PG_PORT || '55432'
 const PG_USER = process.env.PW_PG_USER || 'postgres'
 const PG_NAME = process.env.PW_PG_NAME || 'dawmak'
 
-const sqliteFile = path.join(BACKEND, 'database', 'database.sqlite')
+// Keep direct test DB reads/writes on the same explicitly selected isolated
+// database as the test backend when PW_SQLITE_FILE is provided.
+const sqliteFile = process.env.PW_SQLITE_FILE || path.join(BACKEND, 'database', 'database.sqlite')
 
 function coerce(v) {
   return typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Payments\PaymentProviderManager;
 use App\Services\SubscriptionService;
+use App\Services\AdminEventService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -178,15 +179,25 @@ class PaymentController extends Controller
      */
     private function notifySuperAdmins(Payment $payment, Plan $plan, User $customer): void
     {
-        $admins = User::whereIn('role', ['super_admin', 'admin'])->get();
-        foreach ($admins as $admin) {
-            $admin->notify(new \App\Notifications\AppNotification(
+        $message = 'طلب من «' . $customer->name . '» للباقة «' . $plan->name . '» — ' . number_format($payment->amount) . ' ' . $payment->currency;
+        User::whereIn('role', ['super_admin', 'admin', 'support_admin'])->get()->each(
+            fn (User $admin) => $admin->notify(new \App\Notifications\AppNotification(
                 'payment_request',
                 'طلب دفع يدوي جديد',
-                'طلب من «' . $customer->name . '» (' . $customer->phone . ') للباقة «' . $plan->name . '» — ' . number_format($payment->amount) . ' ' . $payment->currency,
-                '/admin/payments?status=pending'
-            ));
-        }
+                $message,
+                '/admin/payments?status=pending',
+            )),
+        );
+
+        app(AdminEventService::class)->record(
+            'payment.requested',
+            'طلب دفع يدوي جديد',
+            $message,
+            $customer,
+            ['payment_id' => $payment->id, 'plan_id' => $plan->id, 'amount' => $payment->amount, 'currency' => $payment->currency],
+            '/admin/payments?status=pending',
+            'payment.requested:' . $payment->id,
+        );
     }
 
     /**
@@ -209,10 +220,11 @@ class PaymentController extends Controller
         }
 
         return DB::transaction(function () use ($payment, $state) {
-            if ($state === 'paid' && $payment->status !== 'paid') {
+            $payment = Payment::with('user', 'plan')->lockForUpdate()->findOrFail($payment->id);
+            if ($state === 'paid' && !in_array($payment->status, ['paid', 'refunded'], true)) {
                 $payment->update(['status' => 'paid', 'paid_at' => now()]);
                 $this->activateForPayment($payment);
-            } elseif ($state === 'failed' && $payment->status !== 'paid') {
+            } elseif ($state === 'failed' && $payment->status === 'pending') {
                 $payment->update(['status' => 'failed']);
             }
 
@@ -383,6 +395,7 @@ class PaymentController extends Controller
 
         $current = SubscriptionService::latestFor($user);
         $wasStore = $user->effectiveAccountType() === 'store';
+        $periodDays = $payment->billing === 'yearly' ? 365 : ($plan->duration_days ?: 30);
 
         // This method runs ONLY after the backend has verified the payment as
         // paid. It is the single authoritative point where a Store account is
@@ -391,11 +404,11 @@ class PaymentController extends Controller
         // is guaranteed to happen after the subscription is activated/paid, never
         // on a mere plan click and never before payment verification.
         if ($current && $current->status === 'active' && $current->plan_id === $plan->id) {
-            $this->subscriptions->extend($current, $plan->duration_days ?: 30);
+            $this->subscriptions->extend($current, $periodDays);
         } elseif ($current) {
-            $this->subscriptions->changePlan($current, $plan);
+            $this->subscriptions->changePlan($current, $plan, $periodDays);
         } else {
-            $this->subscriptions->activate($user, $plan, $plan->duration_days ?: 30);
+            $this->subscriptions->activate($user, $plan, $periodDays);
         }
 
         if ($wasStore) {

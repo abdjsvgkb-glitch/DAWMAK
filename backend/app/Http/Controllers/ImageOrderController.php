@@ -3,16 +3,50 @@
 namespace App\Http\Controllers;
 
 use App\Services\OcrExtractionService;
+use App\Services\SmartScanService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 
 class ImageOrderController extends Controller
 {
     protected $ocrService;
+    protected $smartScanService;
 
-    public function __construct(OcrExtractionService $ocrService)
+    public function __construct(OcrExtractionService $ocrService, SmartScanService $smartScanService)
     {
         $this->ocrService = $ocrService;
+        $this->smartScanService = $smartScanService;
+    }
+
+    public function smartScan(Request $request)
+    {
+        $request->validate([
+            'image' => 'required|image|mimes:jpeg,png,jpg,webp|max:10240',
+            'scan_type' => 'nullable|in:prescription,invoice,purchase_invoice,inventory,sales_receipt',
+        ]);
+
+        $scanType = $request->input('scan_type', 'prescription');
+        $path = $request->file('image')->store('ocr-images', 'public');
+
+        try {
+            $user = Auth::user();
+            $result = $this->smartScanService->scan(
+                $path,
+                $scanType,
+                (int) $user->id,
+                (string) $user->role
+            );
+
+            return response()->json($result);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'تعذر تحليل الصورة: ' . $e->getMessage(),
+            ], 500);
+        } finally {
+            Storage::disk('public')->delete($path);
+        }
     }
 
     public function uploadAndExtract(Request $request)

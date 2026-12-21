@@ -24,9 +24,10 @@ class PharmacyInventory extends Model
 
     protected $casts = [
         'expiry_date' => 'date',
-        'cost_price' => 'decimal:2',
-        'retail_price' => 'decimal:2',
-        'discount_percent' => 'decimal:2',
+        'cost_price' => 'float',
+        'retail_price' => 'float',
+        'discount_percent' => 'float',
+        'stock_quantity' => 'integer',
         'is_bonus_stock' => 'boolean',
     ];
 

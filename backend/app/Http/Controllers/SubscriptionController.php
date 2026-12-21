@@ -83,22 +83,29 @@ class SubscriptionController extends Controller
             ], 422);
         }
 
-        $duration = $code->duration_days ?: $code->plan->duration_days;
-        $startsAt = now()->startOfDay();
+        // Claim the code atomically: only one request can flip used_at.
+        $subscription = \Illuminate\Support\Facades\DB::transaction(function () use ($code, $user) {
+            $claimed = ActivationCode::whereKey($code->id)->whereNull('used_at')->whereNull('used_by')
+                ->update(['used_by' => $user->id, 'used_at' => now()]);
+            if (!$claimed) {
+                return null;
+            }
+            $duration = $code->duration_days ?: $code->plan->duration_days;
+            $startsAt = now()->startOfDay();
 
-        $subscription = Subscription::create([
-            'user_id' => $user->id,
-            'plan_id' => $code->plan_id,
-            'activation_code_id' => $code->id,
-            'starts_at' => $startsAt->toDateString(),
-            'ends_at' => $startsAt->copy()->addDays($duration)->toDateString(),
-            'status' => 'active',
-        ]);
+            return Subscription::create([
+                'user_id' => $user->id,
+                'plan_id' => $code->plan_id,
+                'activation_code_id' => $code->id,
+                'starts_at' => $startsAt->toDateString(),
+                'ends_at' => $startsAt->copy()->addDays($duration)->toDateString(),
+                'status' => 'active',
+            ]);
+        });
 
-        $code->update([
-            'used_by' => $user->id,
-            'used_at' => now(),
-        ]);
+        if (!$subscription) {
+            return response()->json(['message' => 'الكود مستخدم مسبقاً.'], 422);
+        }
 
         return response()->json([
             'message' => 'تم تفعيل الاشتراك بنجاح.',

@@ -157,6 +157,15 @@ function PharmacyStaff() {
                     </td>
                     <td>
                       <div className="flex gap-2">
+                        <label className="flex items-center gap-1 text-xs">
+                          <input type="checkbox" checked={(user.permissions || []).includes('add_stock')}
+                            onChange={async (e) => {
+                              const permissions = e.target.checked ? ['add_stock'] : []
+                              await axios.put(`/admin/users/${user.id}/permissions`, { permissions })
+                              setStaff((list) => list.map((u) => (u.id === user.id ? { ...u, permissions } : u)))
+                            }} />
+                          إدخال بضاعة
+                        </label>
                         <button onClick={() => copyCredentials(user)} className="btn-outline btn-sm">نسخ البيانات</button>
                         <button onClick={() => setDeleteTarget(user)} className="btn-danger btn-sm">حذف</button>
                       </div>

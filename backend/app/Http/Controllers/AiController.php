@@ -107,7 +107,7 @@ class AiController extends Controller
             ],
         ];
 
-        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
+        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
 
         // Gemini can return transient 429/503 "high demand" responses; retry a
         // few times with short backoff before giving up to the local fallback.
@@ -116,7 +116,7 @@ class AiController extends Controller
         set_time_limit(120);
         $response = null;
         for ($attempt = 1; $attempt <= 2; $attempt++) {
-            $response = $this->postJsonViaCurl($url, $payload, 30, '', $attempt > 1 ? 3 : 0);
+            $response = $this->postJsonViaCurl($url, $payload, 30, '', $attempt > 1 ? 3 : 0, ['x-goog-api-key: ' . $apiKey]);
 
             $transient = $response === null;
             if (!$transient) {
@@ -146,14 +146,14 @@ class AiController extends Controller
      * POST JSON via native cURL. This avoids Guzzle's DNS resolution failures
      * observed when running under `php artisan serve` on some environments.
      */
-    private function postJsonViaCurl(string $url, array $payload, int $timeoutSeconds = 45, string $bearer = '', int $delaySeconds = 0): ?array
+    private function postJsonViaCurl(string $url, array $payload, int $timeoutSeconds = 45, string $bearer = '', int $delaySeconds = 0, array $extraHeaders = []): ?array
     {
         if ($delaySeconds > 0) {
             usleep($delaySeconds * 1000000);
         }
 
         $ch = curl_init($url);
-        $headers = ['Content-Type: application/json'];
+        $headers = array_merge(['Content-Type: application/json'], $extraHeaders);
         if ($bearer !== '') {
             $headers[] = 'Authorization: Bearer ' . $bearer;
         }

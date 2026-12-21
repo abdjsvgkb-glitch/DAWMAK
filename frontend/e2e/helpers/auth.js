@@ -5,7 +5,14 @@ export async function loginViaUI(page, email, password) {
   await page.getByPlaceholder('example@email.com').fill(email)
   await page.getByPlaceholder('••••••••').fill(password)
   await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click()
-  // After login, the app renders the role home (never the login form)
-  await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {})
-  await page.getByPlaceholder('example@email.com').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {})
+  // This is a SPA login; waiting for networkidle can burn 30s on polling pages.
+  // Fail here with the server's actual message instead of letting later route
+  // assertions time out while the user is still on the login screen.
+  const emailField = page.getByPlaceholder('example@email.com')
+  try {
+    await emailField.waitFor({ state: 'detached', timeout: 20_000 })
+  } catch {
+    const message = await page.getByRole('alert').textContent().catch(() => null)
+    throw new Error(`UI login did not complete${message ? `: ${message.trim()}` : '.'}`)
+  }
 }

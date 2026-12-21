@@ -2,8 +2,9 @@ import { useState, useEffect, useRef } from 'react'
 import axios from '../axios.js'
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner'
 import Tesseract from 'tesseract.js'
+import { fmtIQD } from '../utils/money.js'
 
-function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRate }) {
+function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRate, initialTab = 'inventory' }) {
   const [products, setProducts] = useState([])
   const [clients, setClients] = useState([])
   const [marketplaceListings, setMarketplaceListings] = useState([])
@@ -16,7 +17,7 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
   })
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
-  const [activeTab, setActiveTab] = useState('inventory')
+  const activeTab = initialTab
   const [showAddProductModal, setShowAddProductModal] = useState(false)
   const [showEditProductModal, setShowEditProductModal] = useState(null)
   const [showAddClientModal, setShowAddClientModal] = useState(false)
@@ -718,7 +719,7 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
 
   const printBarcode = (product) => {
     const barcodeNumber = product.barcode || `P${product.id || '00000'}`
-    const price = parseFloat(product.price).toFixed(2)
+    const price = fmtIQD(product.price)
     const win = window.open('', '_blank', 'width=500,height=300')
 
     const digits = barcodeNumber.replace(/\s/g, '').split('')
@@ -740,7 +741,7 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
       .bars{display:flex;align-items:flex-end;justify-content:center;height:14mm;margin-top:1px}
       .bc{text-align:center;font-size:4.5pt;color:#555;font-family:'Courier New',monospace;letter-spacing:.3px;margin-top:0.5mm}
     </style></head><body>
-      <div class="top"><span class="store">🩺 Smart Pharmacy</span><span class="pname">${product.name}</span><span class="pprice">$${price}</span></div>
+      <div class="top"><span class="store">🩺 Smart Pharmacy</span><span class="pname">${product.name}</span><span class="pprice">${price}</span></div>
       <div class="bars"><canvas id="c" width="${barData.length * 3}" height="100%"></canvas></div>
       <div class="bc">${barcodeNumber}</div>
       <script>
@@ -896,7 +897,7 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
     return invoiceForm.items.reduce((sum, item) => sum + (item.price * item.qty), 0)
   }
   const calculateInvoiceTotalIQD = () => {
-    return (calculateInvoiceTotal() * (usdRate || 1500)).toFixed(0)
+    return (calculateInvoiceTotal() * (usdRate || 1)).toFixed(0)
   }
 
   return (
@@ -904,8 +905,10 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-black text-gray-900 mb-2">لوحة التحكم</h1>
-          <p className="text-gray-500">مرحباً بك، {user?.name}</p>
+          <h1 className="text-3xl md:text-4xl font-black text-gray-900 mb-2">
+            {{ inventory: 'المخزون', 'my-store': 'متجري', audit: 'الجرد', preparers: 'المجهزون' }[activeTab] || 'المخزون'}
+          </h1>
+          <p className="text-gray-500">{activeTab === 'inventory' ? 'إدارة الأصناف والكميات والصلاحية' : activeTab === 'my-store' ? 'إدارة المنتجات المعروضة للبيع في متجرك' : activeTab === 'audit' ? 'مراجعة الكميات الفعلية ومطابقتها مع النظام' : 'إدارة الجهات المجهزة وبيانات التواصل'}</p>
         </div>
         <div className="flex gap-2">
           <button
@@ -915,32 +918,6 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
             طباعة
           </button>
         </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-gray-200 dark:border-gray-700 pb-0">
-        {[
-          { id: 'inventory', label: 'المخزن' },
-          { id: 'my-store', label: 'متجرك' },
-          { id: 'pos', label: 'نقطة البيع' },
-          { id: 'sales', label: 'المبيعات' },
-          { id: 'debt', label: 'الديون' },
-          { id: 'audit', label: 'الجرد' },
-          { id: 'discounts', label: 'الخصومات' },
-          { id: 'preparers', label: 'المجهزون' },
-        ].map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-5 md:px-6 py-3 rounded-t-xl font-bold text-base md:text-lg transition-all border-b-[3px] -mb-px ${
-              activeTab === tab.id
-                ? 'text-accent-700 dark:text-accent-300 border-accent-600 bg-white dark:bg-gray-800'
-                : 'text-gray-500 dark:text-gray-400 border-transparent hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
       </div>
 
       {/* Inventory Tab */}
@@ -1174,7 +1151,8 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
                 <p className="text-gray-400 text-sm">جرّب تغيير البحث أو الفلتر</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-gray-50 dark:bg-gray-900/60">
                     <tr>
@@ -1229,8 +1207,8 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
                           })()}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-bold text-gray-900 dark:text-white">${parseFloat(product.price).toFixed(2)}</div>
-                          <div className="text-xs text-gray-400">IQD {(parseFloat(product.price) * (usdRate || 1500)).toFixed(0)}</div>
+                          <div className="font-bold text-gray-900 dark:text-white">{fmtIQD(product.price)}</div>
+                          <div className="text-xs text-gray-400">IQD {(parseFloat(product.price) * (usdRate || 1)).toFixed(0)}</div>
                         </td>
                         <td className="px-4 py-3">
                           {product.bonus_threshold > 0 ? (
@@ -1269,6 +1247,43 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
                   </tbody>
                 </table>
               </div>
+              <div className="md:hidden p-3 space-y-3">
+                {filteredByTab.map((product) => {
+                  const expiryInfo = getExpiryStatus(product.expiry_date)
+                  const qty = Number(product.quantity) || 0
+                  const qtyTone = qty === 0 ? 'badge-danger' : qty < 10 ? 'badge-warning' : qty < 25 ? 'badge-neutral' : 'badge-success'
+                  const expiryTone = expiryInfo.status === 'expired' ? 'badge-danger' : ['critical', 'warning'].includes(expiryInfo.status) ? 'badge-warning' : 'badge-success'
+                  return (
+                    <article key={product.id} className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-3.5 space-y-3 shadow-sm">
+                      <div className="flex items-start gap-3 min-w-0">
+                        {product.image_url || product.image_path ? (
+                          <img src={product.image_url || product.image_path} alt="" className="w-12 h-12 rounded-lg object-cover border border-gray-200 dark:border-gray-600 shrink-0" />
+                        ) : (
+                          <div className="w-12 h-12 rounded-lg bg-accent-50 dark:bg-accent-900/30 text-accent-600 dark:text-accent-300 flex items-center justify-center font-bold shrink-0">د</div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <h4 className="font-bold text-gray-900 dark:text-white text-sm leading-6 break-words">{product.name || 'بدون اسم'}</h4>
+                          {product.scientific_name && <p className="text-xs text-gray-500 dark:text-gray-400 leading-5 break-words">{product.scientific_name}</p>}
+                          {product.barcode && <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500 font-mono break-all" dir="ltr">{product.barcode}</p>}
+                        </div>
+                        <span className={`badge ${qtyTone} shrink-0`}>{qty} قطعة</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 rounded-lg bg-gray-50 dark:bg-gray-900/60 p-3 text-xs">
+                        <div><p className="text-gray-500 dark:text-gray-400 mb-1">سعر البيع</p><p className="font-bold text-gray-900 dark:text-gray-100">{fmtIQD(product.price)}</p></div>
+                        <div><p className="text-gray-500 dark:text-gray-400 mb-1">الصلاحية</p><p className="font-semibold text-gray-800 dark:text-gray-200 break-words">{product.expiry_date || 'غير محددة'}</p></div>
+                        <div><p className="text-gray-500 dark:text-gray-400 mb-1">حالة الصلاحية</p><span className={`badge ${expiryTone}`}>{expiryInfo.label}</span></div>
+                        <div><p className="text-gray-500 dark:text-gray-400 mb-1">البونص</p><p className="font-semibold text-gray-800 dark:text-gray-200">{product.bonus_threshold > 0 ? `${product.bonus_threshold} شراء ← ${product.bonus_quantity} هدية` : '—'}</p></div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        <button onClick={() => openEditProductModal(product)} className="btn btn-outline btn-sm !px-2">تعديل</button>
+                        <button onClick={() => handleDeleteProduct(product.id)} className="btn btn-outline btn-sm !px-2 text-red-600 border-red-200 dark:border-red-900 dark:text-red-300">حذف</button>
+                        <button onClick={() => printBarcode(product)} className="btn btn-outline btn-sm !px-2">الباركود</button>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+              </>
             )}
           </div>
         </div>
@@ -1309,13 +1324,13 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
                         {listing.discount_percent > 0 ? (
                           <>
                             <span className="text-lg font-black text-red-600 dark:text-red-300">
-                              ${(parseFloat(listing.marketplace_price) * (1 - listing.discount_percent / 100)).toFixed(2)}
+                              {fmtIQD(parseFloat(listing.marketplace_price) * (1 - listing.discount_percent / 100))}
                             </span>
-                            <span className="text-sm text-gray-400 line-through">${parseFloat(listing.marketplace_price).toFixed(2)}</span>
+                            <span className="text-sm text-gray-400 line-through">{fmtIQD(listing.marketplace_price)}</span>
                             <span className="badge-danger">-{listing.discount_percent}%</span>
                           </>
                         ) : (
-                          <span className="text-2xl font-black text-gray-900 dark:text-white">${parseFloat(listing.marketplace_price).toFixed(2)}</span>
+                          <span className="text-2xl font-black text-gray-900 dark:text-white">{fmtIQD(listing.marketplace_price)}</span>
                         )}
                       </div>
                       <span className="text-sm text-gray-500">{listing.quantity_for_sale} متبقي</span>
@@ -1340,9 +1355,6 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
           )}
         </div>
       )}
-
-      {/* POS Tab */}
-      {activeTab === 'pos' && <PosSystem user={user} />}
 
       {/* Sales Tab */}
       {activeTab === 'sales' && (
@@ -1384,7 +1396,7 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
                     <td>{idx + 1}</td>
                     <td className="font-bold text-gray-900 dark:text-white">#{invoice.id}</td>
                     <td>{invoice.customer_name || '—'}</td>
-                    <td className="font-black text-accent-700 dark:text-accent-300">${parseFloat(invoice.total_amount || invoice.total || 0).toFixed(2)}</td>
+                    <td className="font-black text-accent-700 dark:text-accent-300">{fmtIQD(invoice.total_amount || invoice.total || 0)}</td>
                     <td>{invoice.preparer?.name || '—'}</td>
                     <td>{invoice.created_at || invoice.date}</td>
                     <td>
@@ -1434,7 +1446,7 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
             <div className="card-pad">
               <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">إجمالي الديون</h3>
               <p className="text-3xl font-black text-red-600">
-                ${clients.reduce((sum, c) => sum + (parseFloat(c.current_debt || c.balance_due || 0)), 0).toFixed(2)}
+                {fmtIQD(clients.reduce((sum, c) => sum + (parseFloat(c.current_debt || c.balance_due || 0)), 0))}
               </p>
             </div>
           </div>
@@ -1457,8 +1469,8 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
                     <td>{idx + 1}</td>
                     <td className="font-bold text-gray-900 dark:text-white">{client.name}</td>
                     <td>{client.phone || '—'}</td>
-                    <td>${parseFloat(client.credit_limit || 0).toFixed(2)}</td>
-                    <td className="font-black text-red-600">${parseFloat(client.current_debt || client.balance_due || 0).toFixed(2)}</td>
+                    <td>{fmtIQD(client.credit_limit || 0)}</td>
+                    <td className="font-black text-red-600">{fmtIQD(client.current_debt || client.balance_due || 0)}</td>
                     <td>
                       <span className={`badge ${
                         client.tier === 'VIP' ? 'badge-danger' :
@@ -1983,7 +1995,7 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
                     <div className="flex-1">
                       <select value={item.product_id} onChange={(e) => handleInvoiceItemChange(idx, 'product_id', e.target.value)} className="select">
                         <option value="">اختر المنتج...</option>
-                        {products.map(p => (<option key={p.id} value={p.id}>{p.name} - ${parseFloat(p.price).toFixed(2)}</option>))}
+                        {products.map(p => (<option key={p.id} value={p.id}>{p.name} - {fmtIQD(p.price)}</option>))}
                       </select>
                     </div>
                     <div className="w-24">
@@ -1997,7 +2009,7 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
                 <div className="flex justify-between items-center text-xl">
                   <span className="font-bold text-gray-700 dark:text-gray-200">الإجمالي:</span>
                   <div className="text-right">
-                    <div className="font-black text-gray-900 dark:text-white">${calculateInvoiceTotal().toFixed(2)}</div>
+                    <div className="font-black text-gray-900 dark:text-white">{fmtIQD(calculateInvoiceTotal())}</div>
                     <div className="text-sm text-gray-500">IQD {calculateInvoiceTotalIQD()}</div>
                   </div>
                 </div>
@@ -2026,7 +2038,7 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
                 <label className="block text-sm font-bold text-gray-700 dark:text-gray-200 mb-2">المنتج</label>
                 <select required value={listingForm.product_id} onChange={(e) => { const product = products.find(p => p.id === parseInt(e.target.value)); setListingForm({ ...listingForm, product_id: e.target.value, marketplace_price: product?.price || '' }) }} className="select">
                   <option value="">اختر المنتج...</option>
-                  {products.filter(p => !marketplaceListings.some(l => l.product_id === p.id && l.quantity_for_sale > 0)).map(p => (<option key={p.id} value={p.id}>{p.name} - ${parseFloat(p.price).toFixed(2)} (المخزون: {p.quantity})</option>))}
+                  {products.filter(p => !marketplaceListings.some(l => l.product_id === p.id && l.quantity_for_sale > 0)).map(p => (<option key={p.id} value={p.id}>{p.name} - {fmtIQD(p.price)} (المخزون: {p.quantity})</option>))}
                 </select>
                 {marketplaceListings.some(l => l.quantity_for_sale > 0) && (
                   <p className="mt-1 text-xs text-gray-500">المنتجات المعروضة بالفعل في المتجر لا تظهر هنا لتجنب التكرار.</p>
@@ -2043,7 +2055,7 @@ function Inventory({ user, discounts, setDiscounts, invoices, setInvoices, usdRa
                     className="input" />
                   {listingForm.discount_percent > 0 && listingForm.marketplace_price && (
                     <div className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-red-600 font-bold bg-red-50 dark:bg-red-900/40 px-2 py-1 rounded-lg">
-                      بعد الخصم: ${(parseFloat(listingForm.marketplace_price) * (1 - parseFloat(listingForm.discount_percent) / 100)).toFixed(2)}
+                      بعد الخصم: {fmtIQD(parseFloat(listingForm.marketplace_price) * (1 - parseFloat(listingForm.discount_percent) / 100))}
                     </div>
                   )}
                 </div>

@@ -68,6 +68,19 @@ class ImportController extends Controller
             $failedCount = 0;
             $errors = [];
 
+            $user = Auth::user();
+            $limitProducts = \App\Services\PlanLimits::limitFor($user, 'max_products');
+            $baseProductCount = $limitProducts === null ? null : (int) Product::where('user_id', $user->id)->count();
+            $existingProductNames = [];
+            $newProductCount = 0;
+            if ($limitProducts !== null) {
+                $existingProductNames = Product::where('user_id', $user->id)
+                    ->pluck('name')
+                    ->map(fn ($n) => mb_strtolower(trim((string) $n)))
+                    ->flip()
+                    ->all();
+            }
+
             foreach ($rows as $lineNumber => $row) {
                 if ($this->isEmptyRow($row)) {
                     continue;
@@ -84,6 +97,19 @@ class ImportController extends Controller
 
                     if (!$name || $price <= 0 || $quantity < 0) {
                         throw new \RuntimeException('الاسم والسعر والكمية حقول مطلوبة.');
+                    }
+
+                    if ($limitProducts !== null) {
+                        $nameKey = mb_strtolower(trim((string) $name));
+                        if (!isset($existingProductNames[$nameKey])) {
+                            if ($baseProductCount + $newProductCount + 1 > $limitProducts) {
+                                throw new \RuntimeException('وصلت إلى حد خطتك في المنتجات (' .
+                                    ($baseProductCount + $newProductCount) . '/' . $limitProducts .
+                                    ') — قم بالترقية.');
+                            }
+                            $existingProductNames[$nameKey] = true;
+                            $newProductCount++;
+                        }
                     }
 
                     $master = $this->matchOrCreateMasterProduct($name, $barcode, Auth::id());
@@ -283,7 +309,13 @@ class ImportController extends Controller
             return $byName;
         }
 
-        $fuzzy = DrugMasterProduct::all()
+        $fuzzy = DrugMasterProduct::where(function ($q) use ($name, $normalizedName) {
+                $q->where('name', 'like', "%{$name}%")
+                    ->orWhere('scientific_name', 'like', "%{$name}%")
+                    ->orWhere('name', 'like', "%{$normalizedName}%");
+            })
+            ->limit(50)
+            ->get()
             ->sortByDesc(fn ($m) => $this->nameSimilarity($normalizedName, $this->normalizeName($m->name)))
             ->first();
 

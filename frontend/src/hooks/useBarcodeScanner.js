@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../axios.js';
+import { normalizeBarcode } from '../utils/barcode.js';
 
 /**
  * useBarcodeScanner
@@ -25,13 +26,19 @@ export function useBarcodeScanner(onScan, options = {}) {
   const bufferRef = useRef('');
   const lastKeyTime = useRef(Date.now());
   const onScanRef = useRef(onScan);
+  const requestInFlight = useRef(false);
   onScanRef.current = onScan;
   const endpointRef = useRef(endpoint);
   endpointRef.current = endpoint;
 
   const fetchProductByBarcode = useCallback(async (barcode) => {
+    let acquired = false;
     try {
-      const url = endpointRef.current.replace('{barcode}', encodeURIComponent(barcode));
+      const normalized = normalizeBarcode(barcode);
+      if (!normalized || requestInFlight.current) return null;
+      requestInFlight.current = true;
+      acquired = true;
+      const url = endpointRef.current.replace('{barcode}', encodeURIComponent(normalized));
       const response = await api.get(url);
       if (onScanRef.current) {
         onScanRef.current(response.data);
@@ -43,6 +50,8 @@ export function useBarcodeScanner(onScan, options = {}) {
         onScanRef.current(null);
       }
       return null;
+    } finally {
+      if (acquired) requestInFlight.current = false;
     }
   }, []);
 
@@ -52,14 +61,17 @@ export function useBarcodeScanner(onScan, options = {}) {
     const isTypingInField = (target) => {
       if (!target) return false;
       const tag = target.tagName;
-      return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable || target.getAttribute?.('role') === 'combobox';
     };
 
     const handleKeyDown = (e) => {
       // Don't hijack normal typing/Enter inside search boxes, quantity
       // fields, manual barcode inputs, etc. A real hardware scanner does not
       // focus an input field before firing its keystrokes, so this is safe.
-      if (isTypingInField(e.target)) return;
+      if (isTypingInField(e.target) || e.ctrlKey || e.metaKey || e.altKey) {
+        bufferRef.current = '';
+        return;
+      }
 
       const now = Date.now();
       const timeDiff = now - lastKeyTime.current;
@@ -70,18 +82,27 @@ export function useBarcodeScanner(onScan, options = {}) {
       lastKeyTime.current = now;
 
       if (e.key === 'Enter' && bufferRef.current.length > 0) {
+        const barcode = normalizeBarcode(bufferRef.current);
+        bufferRef.current = '';
+        if (barcode.length < 4 || requestInFlight.current) return;
         setScanning(true);
-        fetchProductByBarcode(bufferRef.current).finally(() => {
+        fetchProductByBarcode(barcode).finally(() => {
           setScanning(false);
         });
-        bufferRef.current = '';
       } else if (e.key.length === 1) {
         bufferRef.current += e.key;
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const clearBuffer = () => { bufferRef.current = ''; };
+    window.addEventListener('blur', clearBuffer);
+    document.addEventListener('visibilitychange', clearBuffer);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('blur', clearBuffer);
+      document.removeEventListener('visibilitychange', clearBuffer);
+    };
   }, [fetchProductByBarcode, enabled]);
 
   return {

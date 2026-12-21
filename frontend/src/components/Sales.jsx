@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import axios from '../axios.js'
+import { fmtIQD, fmtUSD } from '../utils/money'
 
 const statusLabels = {
   pending: 'قيد الانتظار',
@@ -19,7 +20,7 @@ const statusBadge = {
   returned: 'badge-neutral',
 }
 
-const printInvoice = (invoice) => {
+const printInvoice = (invoice, rate = 1500) => {
   const items = invoice.orderItems || invoice.order_items || []
   const total = parseFloat(invoice.total_amount || invoice.total || 0)
   const paid = parseFloat(invoice.amount_paid || 0)
@@ -43,17 +44,17 @@ const printInvoice = (invoice) => {
           <p style="margin: 4px 0;"><strong>رقم الفاتورة:</strong> #${invoice.id}</p>
           <p style="margin: 4px 0;"><strong>اسم المشتري:</strong> ${invoice.customer_name || invoice.client?.name || '—'}</p>
           <p style="margin: 4px 0;"><strong>طريقة الدفع:</strong> ${invoice.payment_method || 'غير محددة'}</p>
-          <p style="margin: 4px 0;"><strong>المدفوع:</strong> ${paid.toFixed(2)}</p>
-          <p style="margin: 4px 0;"><strong>المتبقي:</strong> ${due.toFixed(2)}</p>
-          <p style="margin: 4px 0;"><strong>الباقي:</strong> ${change.toFixed(2)}</p>
+          <p style="margin: 4px 0;"><strong>المدفوع:</strong> ${fmtIQD(paid, rate)}</p>
+          <p style="margin: 4px 0;"><strong>المتبقي:</strong> ${fmtIQD(due, rate)}</p>
+          <p style="margin: 4px 0;"><strong>الباقي:</strong> ${fmtIQD(change, rate)}</p>
           <p style="margin: 4px 0;"><strong>التاريخ:</strong> ${invoice.created_at || invoice.date || ''}</p>
           <p style="margin: 4px 0;"><strong>الحالة:</strong> ${statusLabels[invoice.status] || invoice.status}</p>
           <hr />
           <table width="100%" border="1" cellspacing="0" cellpadding="6" style="border-collapse: collapse; margin-top: 10px;">
             <tr><th>المنتج</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>
-            ${items.map((item) => `<tr><td>${item.product?.name || '—'}</td><td>${item.quantity}</td><td>${parseFloat(item.price || 0).toFixed(2)}</td><td>${(parseFloat(item.price || 0) * parseInt(item.quantity || 0, 10)).toFixed(2)}</td></tr>`).join('')}
+            ${items.map((item) => `<tr><td>${item.product?.name || '—'}</td><td>${item.quantity}</td><td>${fmtIQD(parseFloat(item.price || 0), rate)}</td><td>${fmtIQD(parseFloat(item.price || 0) * parseInt(item.quantity || 0, 10), rate)}</td></tr>`).join('')}
           </table>
-          <h3 style="text-align: left; margin-top: 12px;">الإجمالي: ${total.toFixed(2)}</h3>
+          <h3 style="text-align: left; margin-top: 12px;">الإجمالي: ${fmtIQD(total, rate)}</h3>
         </div>
       </body>
     </html>
@@ -68,7 +69,7 @@ const printInvoice = (invoice) => {
   }
 }
 
-function Sales({ user, invoices, setInvoices }) {
+function Sales({ user, invoices, setInvoices, usdRate }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [showViewModal, setShowViewModal] = useState(null)
@@ -133,9 +134,9 @@ function Sales({ user, invoices, setInvoices }) {
 
   const kpis = [
     { label: 'إجمالي الفواتير', value: filteredInvoices.length, color: 'text-gray-900 dark:text-gray-100' },
-    { label: 'الإيرادات', value: `$${totalRevenue.toFixed(2)}`, color: 'text-success-600 dark:text-success-400' },
-    { label: 'المدفوع', value: `$${totalPaid.toFixed(2)}`, color: 'text-accent-600 dark:text-accent-400' },
-    { label: 'المستحق', value: `$${totalDue.toFixed(2)}`, color: 'text-red-600 dark:text-red-400' },
+    { label: 'الإيرادات', value: fmtIQD(totalRevenue, usdRate), color: 'text-success-600 dark:text-success-400' },
+    { label: 'المدفوع', value: fmtIQD(totalPaid, usdRate), color: 'text-accent-600 dark:text-accent-400' },
+    { label: 'المستحق', value: fmtIQD(totalDue, usdRate), color: 'text-red-600 dark:text-red-400' },
     { label: 'مكتمل', value: completedCount, color: 'text-success-600 dark:text-success-400' },
     { label: 'قيد الانتظار', value: pendingCount, color: 'text-amber-600 dark:text-amber-400' },
   ]
@@ -234,7 +235,7 @@ function Sales({ user, invoices, setInvoices }) {
                     </span>
                   </td>
                   <td className="text-gray-600 dark:text-gray-400">{inv.payment_method || '—'}</td>
-                  <td className="font-black text-accent-700 dark:text-accent-400">${parseFloat(inv.total_amount || inv.total || 0).toFixed(2)}</td>
+                  <td className="font-black text-accent-700 dark:text-accent-400">{fmtIQD(parseFloat(inv.total_amount || inv.total || 0), usdRate)}</td>
                   <td className="text-gray-600 dark:text-gray-400 text-sm">{inv.created_at?.split('T')[0] || inv.created_at || inv.date}</td>
                 </tr>
               ))
@@ -294,8 +295,8 @@ function Sales({ user, invoices, setInvoices }) {
                       <tr key={item.id || `${item.product_id}-${item.quantity}`}>
                         <td className="text-gray-700 dark:text-gray-300">{item.product?.name || item.name || '—'}</td>
                         <td className="text-gray-700 dark:text-gray-300">{item.quantity}</td>
-                        <td className="text-gray-700 dark:text-gray-300">${parseFloat(item.price || 0).toFixed(2)}</td>
-                        <td className="font-bold text-gray-900 dark:text-gray-100">${(parseFloat(item.price || 0) * item.quantity).toFixed(2)}</td>
+                        <td className="text-gray-700 dark:text-gray-300">{fmtIQD(parseFloat(item.price || 0), usdRate)}</td>
+                        <td className="font-bold text-gray-900 dark:text-gray-100">{fmtIQD(parseFloat(item.price || 0) * item.quantity, usdRate)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -305,11 +306,11 @@ function Sales({ user, invoices, setInvoices }) {
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-gray-50 dark:bg-gray-900/40 p-3 rounded-xl">
                   <p className="text-xs text-gray-500 dark:text-gray-400 font-bold mb-1">الإجمالي</p>
-                  <p className="font-bold text-gray-900 dark:text-gray-100">${parseFloat(showViewModal.total_amount || showViewModal.total || 0).toFixed(2)}</p>
+                  <p className="font-bold text-gray-900 dark:text-gray-100">{fmtIQD(parseFloat(showViewModal.total_amount || showViewModal.total || 0), usdRate)}</p>
                 </div>
                 <div className="bg-gray-50 dark:bg-gray-900/40 p-3 rounded-xl">
                   <p className="text-xs text-gray-500 dark:text-gray-400 font-bold mb-1">المدفوع</p>
-                  <p className="font-bold text-gray-900 dark:text-gray-100">${parseFloat(showViewModal.amount_paid || 0).toFixed(2)}</p>
+                  <p className="font-bold text-gray-900 dark:text-gray-100">{fmtIQD(parseFloat(showViewModal.amount_paid || 0), usdRate)}</p>
                 </div>
               </div>
 
@@ -321,7 +322,7 @@ function Sales({ user, invoices, setInvoices }) {
                   </button>
                 )}
                 <button onClick={() => { setEditStatus(showViewModal.status); setShowEditModal(showViewModal); }} className="btn btn-outline btn-md">تعديل</button>
-                <button onClick={() => printInvoice(showViewModal)} className="btn btn-primary btn-md">
+                <button onClick={() => printInvoice(showViewModal, usdRate)} className="btn btn-primary btn-md">
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
                   طباعة
                 </button>
@@ -343,7 +344,7 @@ function Sales({ user, invoices, setInvoices }) {
             <div className="p-5 space-y-4">
               <div className="bg-red-50 dark:bg-red-900/20 rounded-xl p-4 border border-red-200 dark:border-red-800">
                 <p className="text-gray-600 dark:text-gray-400 text-sm font-bold mb-1">المبلغ المتبقي</p>
-                <p className="text-red-600 dark:text-red-400 font-black text-2xl">${parseFloat(showPayModal.due_amount || 0).toFixed(2)}</p>
+                <p className="text-red-600 dark:text-red-400 font-black text-2xl">{fmtIQD(parseFloat(showPayModal.due_amount || 0), usdRate)}</p>
               </div>
               <div>
                 <label className="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1.5">المبلغ المدفوع</label>
@@ -355,7 +356,7 @@ function Sales({ user, invoices, setInvoices }) {
                 <div className="bg-success-50 dark:bg-success-900/20 rounded-xl p-3 text-sm border border-success-200 dark:border-success-800">
                   <div className="flex justify-between">
                     <span className="text-gray-600 dark:text-gray-400">المتبقي بعد الدفع:</span>
-                    <span className="font-bold text-success-600 dark:text-success-400">${Math.max(0, parseFloat(showPayModal.due_amount) - parseFloat(payAmount)).toFixed(2)}</span>
+                    <span className="font-bold text-success-600 dark:text-success-400">{fmtIQD(Math.max(0, parseFloat(showPayModal.due_amount) - parseFloat(payAmount)), usdRate)}</span>
                   </div>
                 </div>
               )}

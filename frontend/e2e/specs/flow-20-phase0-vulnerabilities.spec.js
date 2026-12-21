@@ -30,9 +30,8 @@ async function productQty(request, token, productId) {
   return r.data.reduce((s, b) => s + (b.quantity ?? 0), 0)
 }
 
-// Phase-0 claim A: DebtController::update reassigns a debt onto a client owned by
-// ANOTHER tenant, mutating that tenant's client balance (cross-tenant write).
-test('PHASE-0/A: debt update can be redirected onto another tenant client', async ({ request, page }, testInfo) => {
+// Regression: a tenant cannot reassign its debt onto another tenant's client.
+test('PHASE-0/A: debt update rejects another tenant client without changing its balance', async ({ request }) => {
   const phA = accounts.pharmacyA
   const phB = accounts.pharmacyB
 
@@ -60,49 +59,30 @@ test('PHASE-0/A: debt update can be redirected onto another tenant client', asyn
   const aList = await clientList(request, phA.token)
   const yVisibleToAttacker = (aList ?? []).some((c) => c.id === Number(victimId))
 
-  // ===== THE ATTACK =====
   const hijack = await apiRequest(request, 'PUT', `${api}/debts/${debtId}`, {
     token: phA.token, body: { client_id: victimId, amount: 5000 },
   })
-  // =======================
 
   const yAfter = await findClient(request, phB.token, Number(victimId))
-  const wroteForeignBalance = yAfter !== null &&
-    Number(yAfter.current_debt) === (Number(yBefore.current_debt ?? 0) + 5000)
+  const foreignBalanceUnchanged = yAfter !== null &&
+    Number(yAfter.current_debt ?? 0) === Number(yBefore.current_debt ?? 0)
 
   record('phase0-debt-hijack.jsonl', {
-    stamp, test: 'PHASE-0/A debt update cross-tenant client redirect',
+    stamp, test: 'PHASE-0/A rejects cross-tenant debt reassignment',
     attackStatus: hijack.status,
     attackBody: JSON.stringify(hijack.data).slice(0, 260),
     attackerListShowsVictimClient: yVisibleToAttacker,
     debtId, victimId, attackerClientId,
     yBefore: { current_debt: yBefore.current_debt, balance_due: yBefore.balance_due },
     yAfter: yAfter ? { current_debt: yAfter.current_debt, balance_due: yAfter.balance_due } : null,
-    foreignBalanceMutated: wroteForeignBalance,
+    foreignBalanceUnchanged,
   })
-
-  await expect
-    .poll(async () => {
-      const c = await findClient(request, phB.token, Number(victimId))
-      return c ? Number(c.current_debt) : null
-    }, { timeout: 10_000 })
-    .toBe(Number(yBefore.current_debt ?? 0) + 5000)
-
-  // Visual proof: the victim tenant's debt page displays the tampered balance.
-  try {
-    await loginViaUI(page, phB.email, phB.password)
-    await page.goto('/debt')
-    await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {})
-    await page.screenshot({ path: path.join('e2e-reports', 'per-test', `phase0-A-victim-debt-after-hijack-${stamp}.png`), fullPage: true })
-    record('phase0-debt-hijack.jsonl', { stamp, screenshot: true })
-  } catch (e) {
-    record('phase0-debt-hijack.jsonl', { stamp, screenshot: false, reason: String(e.message).slice(0, 200) })
-  }
+  expect(hijack.status).toBeGreaterThanOrEqual(400)
+  expect(foreignBalanceUnchanged).toBe(true)
 })
 
-// Phase-0 claim B: OrderController::store deducts stock (InventoryBatch) of a product
-// owned by ANOTHER tenant when the attacker references that product id in an order.
-test('PHASE-0/B: order creation deducts another tenant stock', async ({ request }) => {
+// Regression: an order cannot reference another tenant's product or deduct its stock.
+test('PHASE-0/B: cross-tenant product order is rejected without stock deduction', async ({ request }) => {
   const phA = accounts.pharmacyA
   const phB = accounts.pharmacyB
   const ds = accounts.drugStore
@@ -122,29 +102,26 @@ test('PHASE-0/B: order creation deducts another tenant stock', async ({ request 
   const before = await productQty(request, phB.token, Number(victimProductId))
   expect(before).toBe(100)
 
-  // ===== THE ATTACK: tenant A orders 3 units of tenant B's product =====
   const order = await apiRequest(request, 'POST', `${api}/orders`, {
     token: phA.token,
     body: {
-      supplier_id: ds.id, payment_method: 'cash', amount_paid: 800 * 3,
+      drug_store_id: Number(ds.id), supplier_id: ds.id, payment_method: 'cash', amount_paid: 800 * 3,
       items: [{ product_id: Number(victimProductId), quantity: 3 }],
     },
   })
-  // ====================================================================
 
   const after = await productQty(request, phB.token, Number(victimProductId))
   const drained = before !== null && after !== null && before - after === 3
 
   record('phase0-order-stock-drain.jsonl', {
-    stamp, test: 'PHASE-0/B order store cross-tenant stock deduction',
+    stamp, test: 'PHASE-0/B rejects cross-tenant product order',
     orderStatus: order.status,
     orderBody: JSON.stringify(order.data).slice(0, 260),
     victimProductId,
     before, after, difference: before !== null && after !== null ? before - after : null,
-    stockDeducted: drained,
+    stockUnchanged: !drained,
   })
 
-  expect(order.status).toBe(201)
-  expect(drained).toBe(true)
-  expect(after).toBe(before - 3)
+  expect(order.status).toBeGreaterThanOrEqual(400)
+  expect(after).toBe(before)
 })

@@ -1,7 +1,9 @@
 import { useEffect, useState, useRef } from 'react'
 import api from '../axios.js'
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner'
-import Quagga from 'quagga'
+import Quagga from '@ericblade/quagga2'
+import { fmtIQD } from '../utils/money'
+import { normalizeBarcode } from '../utils/barcode'
 
 function PosSystem({ user, usdRate, setUsdRate }) {
   const [cartItems, setCartItems] = useState([])
@@ -16,6 +18,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
   const [newUsdRate, setNewUsdRate] = useState(usdRate)
   const [showCameraScanner, setShowCameraScanner] = useState(false)
   const [barcodeDetected, setBarcodeDetected] = useState('')
+  const cameraReadInFlight = useRef(false)
   const [orders, setOrders] = useState([])
   const [editingOrder, setEditingOrder] = useState(null)
   const [showReturnModal, setShowReturnModal] = useState(false)
@@ -127,6 +130,9 @@ function PosSystem({ user, usdRate, setUsdRate }) {
     try {
       await api.post('/orders', {
         supplier_id: selectedSupplier,
+        // Products are owned by the drug-store account; the selected supplier
+        // may be its subordinate account. Keep order ownership on the store.
+        drug_store_id: Number(user?.parent_id || user?.id),
         client_id: selectedClient || null,
         payment_method: paymentMethod,
         amount_paid: parseFloat(paidAmount) || 0,
@@ -260,8 +266,8 @@ function PosSystem({ user, usdRate, setUsdRate }) {
         <td>${idx + 1}</td>
         <td class="p-name">${i.name}${i.is_bonus ? ' <span class="gift">🎁 هدية</span>' : ''}</td>
         <td>${i.quantity}</td>
-        <td>${i.is_bonus ? '<span class="free">مجاني</span>' : '$' + Number(i.price).toFixed(2)}</td>
-        <td class="line-total">${i.is_bonus ? '0.00 $' : '$' + (i.price * i.quantity).toFixed(2)}</td>
+        <td>${i.is_bonus ? '<span class="free">مجاني</span>' : fmtIQD(i.price, usdRate)}</td>
+        <td class="line-total">${i.is_bonus ? '0 د.ع' : fmtIQD(i.price * i.quantity, usdRate)}</td>
       </tr>
     `).join('')
 
@@ -388,23 +394,22 @@ function PosSystem({ user, usdRate, setUsdRate }) {
         <div class="totals">
           <div class="total-row">
             <span class="total-label">المجموع الفرعي</span>
-            <span class="total-amount">$${subtotal.toFixed(2)}</span>
+            <span class="total-amount">${fmtIQD(subtotal, usdRate)}</span>
           </div>
           ${discount > 0 ? `
           <div class="total-row">
             <span class="total-label">الخصم (${discount}%)</span>
-            <span class="total-amount discount">-$${discountAmount.toFixed(2)}</span>
+            <span class="total-amount discount">-${fmtIQD(discountAmount, usdRate)}</span>
           </div>` : ''}
           ${paidVal > 0 ? `
           <div class="total-row">
             <span class="total-label">المبلغ المدفوع</span>
-            <span class="total-amount paid">-$${paidVal.toFixed(2)}</span>
+            <span class="total-amount paid">-${fmtIQD(paidVal, usdRate)}</span>
           </div>` : ''}
           <div class="grand-total-row">
             <span class="grand-total-label">${paidVal > 0 ? 'المتبقي' : 'الإجمالي'}</span>
-            <span class="grand-total-amount">$${finalTotal.toFixed(2)}</span>
+            <span class="grand-total-amount">${fmtIQD(finalTotal, usdRate)}</span>
           </div>
-          <div class="iqd-row">دينار عراقي: ${(finalTotal * usdRate).toFixed(0)} د.ع</div>
         </div>
 
         <div class="footer">
@@ -438,18 +443,21 @@ function PosSystem({ user, usdRate, setUsdRate }) {
       if (err) { console.error('Quagga init error:', err); setMessage('تعذر الوصول إلى الكاميرا.'); return }
       setMessage('')
       Quagga.start()
+      cameraReadInFlight.current = false
       Quagga.onDetected(async (result) => {
-        const code = result.codeResult.code
-        if (!code) return
+        const code = normalizeBarcode(result.codeResult.code)
+        if (!code || code.length < 4 || cameraReadInFlight.current) return
+        cameraReadInFlight.current = true
+        Quagga.offDetected()
         setBarcodeDetected(code)
         setMessage(`تم التعرف: ${code} - جاري البحث...`)
         Quagga.stop()
         try {
-          const res = await api.get(`/products/by-barcode/${code}`)
+          const res = await api.get(`/products/by-barcode/${encodeURIComponent(code)}`)
           addToCart(res.data.product || res.data)
           setMessage(`✓ تمت الإضافة: ${(res.data.product || res.data).name}`)
           setShowCameraScanner(false)
-        } catch { setMessage(`الباركود ${code} غير مسجل`); Quagga.start() }
+        } catch { setMessage(`الباركود ${code} غير مسجل`); cameraReadInFlight.current = false; Quagga.start() }
       })
     })
   }
@@ -553,8 +561,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                         <span className="absolute -top-1.5 -left-1.5 bg-success-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-lg">هدية {p.bonus_quantity}</span>
                       )}
                       <div className="font-bold text-sm text-gray-900 dark:text-white truncate">{p.name}</div>
-                      <div className="text-accent-700 dark:text-accent-300 font-black mt-0.5">${parseFloat(p.price).toFixed(2)}</div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400">د.ع {(parseFloat(p.price) * usdRate).toFixed(0)}</div>
+                      <div className="text-accent-700 dark:text-accent-300 font-black mt-0.5">{fmtIQD(p.price, usdRate)}</div>
                       {p.bonus_threshold > 0 && p.bonus_quantity > 0 && (
                         <div className="text-[10px] text-success-700 dark:text-success-300 font-bold mt-0.5">اشتري {p.bonus_threshold} + {p.bonus_quantity} مجاني</div>
                       )}
@@ -609,11 +616,11 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                             <button onClick={() => updateQuantity(item.product_id, item.quantity + 1)} className="w-7 h-7 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 rounded-lg font-bold hover:bg-success-50 hover:text-success-600 hover:border-success-200 transition-colors">+</button>
                           </div>
                           <div className="flex items-center gap-1 mr-auto">
-                            <span className="text-xs text-gray-500">$</span>
-                            <input type="number" step="0.01" value={item.price} onChange={(e) => updatePrice(item.product_id, e.target.value)}
+                            <span className="text-xs text-gray-500">د.ع</span>
+                            <input type="number" step="1" value={item.price} onChange={(e) => updatePrice(item.product_id, e.target.value)}
                               className="w-16 text-center text-sm border border-gray-300 dark:border-gray-600 rounded-lg py-1 dark:bg-gray-800 dark:text-white" />
                           </div>
-                          <span className="text-sm font-bold text-accent-700 dark:text-accent-300" dir="ltr">${(item.price * item.quantity).toFixed(2)}</span>
+                          <span className="text-sm font-bold text-accent-700 dark:text-accent-300">{fmtIQD(item.price * item.quantity, usdRate)}</span>
                         </div>
                         {bonus && bonus.earned > 0 && (
                           <div className="mt-1.5 px-2 py-1 bg-success-50 dark:bg-success-900/30 border border-success-200 dark:border-success-800 rounded-lg text-xs font-bold text-success-700 dark:text-success-300 flex items-center gap-1.5">
@@ -638,20 +645,19 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                     {cartItems.reduce((s, i) => { const b = getBonusInfo(i.product_id, i.quantity); return s + (b?.earned || 0) }, 0)} هدايا مجانية مضمنة
                   </div>
                 )}
-                <div className="flex justify-between text-gray-500 dark:text-gray-400"><span>المجموع</span><span dir="ltr">${subtotal.toFixed(2)}</span></div>
+                <div className="flex justify-between text-gray-500 dark:text-gray-400"><span>المجموع</span><span>{fmtIQD(subtotal, usdRate)}</span></div>
                 <div className="flex justify-between items-center text-gray-500 dark:text-gray-400">
                   <span>الخصم (%)</span>
                   <div className="flex items-center gap-2">
                     <input type="number" min="0" max="100" value={discount} onChange={(e) => setDiscount(Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
                       className="w-20 px-2 py-1 border border-gray-300 dark:border-gray-600 rounded-lg text-center text-sm dark:bg-gray-800 dark:text-white" />
-                    <span className="text-xs text-gray-400">-${discountAmount.toFixed(2)}</span>
+                    <span className="text-xs text-gray-400">-{fmtIQD(discountAmount, usdRate)}</span>
                   </div>
                 </div>
                 <div className="flex justify-between items-baseline pt-1">
                   <span className="font-bold text-gray-900 dark:text-white">الإجمالي</span>
-                  <span className="text-2xl font-black text-accent-700 dark:text-accent-300">د.ع {(total * usdRate).toFixed(0)}</span>
+                  <span className="text-2xl font-black text-accent-700 dark:text-accent-300">{fmtIQD(total, usdRate)}</span>
                 </div>
-                <div className="flex justify-between text-xs text-gray-400"><span>بالدولار</span><span dir="ltr">${total.toFixed(2)}</span></div>
               </div>
 
               {/* Supplier, Invoice Type & Client */}
@@ -679,7 +685,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                         placeholder="0.00" className="input" />
                     </div>
                     {dueAmount > 0 && (
-                      <div className="badge badge-danger w-full justify-center py-2">المتبقي: ${dueAmount.toFixed(2)} (د.ع {(dueAmount * usdRate).toFixed(0)})</div>
+                      <div className="badge badge-danger w-full justify-center py-2">المتبقي: {fmtIQD(dueAmount, usdRate)}</div>
                     )}
                   </div>
                 )}
@@ -693,7 +699,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
 
                 <button onClick={submitOrder} disabled={loading || cartItems.length === 0 || !selectedSupplier}
                   className="w-full btn-success btn-lg !py-4 text-base shadow-elevated">
-                  {loading ? 'جارٍ الإرسال...' : `إرسال الطلبية — ${total.toFixed(2)}$`}
+                  {loading ? 'جارٍ الإرسال...' : `إرسال الطلبية — ${fmtIQD(total, usdRate)}`}
                 </button>
                 {cartItems.length > 0 && (
                   <button onClick={printInvoice} className="w-full btn-outline btn-md">طباعة الفاتورة</button>
@@ -702,7 +708,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
             </div>
 
             {/* USD Rate */}
-            {user?.role !== 'cashier' && (
+            {false && (
               <div className="card card-pad mt-4">
                 <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-2">سعر الدولار</h3>
                 <div className="flex gap-2">
@@ -738,8 +744,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                       <span className="mr-2 text-xs text-gray-500">{new Date(order.created_at).toLocaleString('ar')}</span>
                     </div>
                     <div className="text-left">
-                      <div className="font-bold text-yellow-700">${parseFloat(order.total_amount || 0).toFixed(2)}</div>
-                      <div className="text-xs text-gray-500">د.ع {(parseFloat(order.total_amount || 0) * usdRate).toFixed(0)}</div>
+                      <div className="font-bold text-yellow-700">{fmtIQD(parseFloat(order.total_amount || 0), usdRate)}</div>
                     </div>
                   </div>
                   {order.client && <div className="text-xs text-gray-500 mt-1">👤 {order.client.name}</div>}
@@ -818,7 +823,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                       <button key={p.id} onClick={() => handleEditAddProduct(p)}
                         className="w-full text-right px-4 py-3 hover:bg-yellow-50 border-b border-gray-100 text-sm font-semibold flex justify-between">
                         <span>{p.name}</span>
-                        <span className="text-yellow-700">${parseFloat(p.price).toFixed(2)}</span>
+                        <span className="text-yellow-700">{fmtIQD(p.price, usdRate)}</span>
                       </button>
                     ))}
                   </div>
@@ -845,7 +850,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                       <input type="number" step="0.01" value={item.price}
                         onChange={(e) => handleEditUpdateItem(item.product_id, 'price', e.target.value)}
                         className="w-16 text-center text-sm border border-gray-300 rounded-lg p-1" />
-                      <span className="text-xs text-gray-500 w-16 text-left">${(item.price * item.quantity).toFixed(2)}</span>
+                      <span className="text-xs text-gray-500 w-16 text-left">{fmtIQD(item.price * item.quantity, usdRate)}</span>
                       <button onClick={() => handleEditRemoveItem(item.product_id)}
                         className="text-red-500 hover:text-red-700 text-sm px-1">✕</button>
                     </div>
@@ -877,10 +882,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                 </div>
                 <div className="flex justify-between text-lg font-bold border-t pt-2">
                   <span>الإجمالي</span>
-                  <span>${(() => {
-                    const sub = editItems.reduce((s, i) => s + i.price * i.quantity, 0)
-                    return (sub - sub * editDiscount / 100).toFixed(2)
-                  })()}</span>
+                  <span>{fmtIQD(editItems.reduce((s, i) => s + i.price * i.quantity, 0) * (1 - editDiscount / 100), usdRate)}</span>
                 </div>
               </div>
 
@@ -911,7 +913,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                   <div key={item.product_id} className="bg-gray-50 rounded-xl p-4 border border-gray-200">
                     <div className="flex justify-between items-start mb-2">
                       <span className="font-bold text-gray-900">{item.name}</span>
-                      <span className="text-sm text-gray-500">${parseFloat(item.price).toFixed(2)}</span>
+                      <span className="text-sm text-gray-500">{fmtIQD(item.price, usdRate)}</span>
                     </div>
                     <div className="flex items-center gap-4 flex-wrap">
                       <div className="flex items-center gap-2">
@@ -940,7 +942,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                         <span className="text-sm text-red-600 font-semibold">تالف</span>
                       </label>
                       {item.qty > 0 && (
-                        <span className="text-sm font-bold text-green-600">قيمة: ${(item.price * item.qty).toFixed(2)}</span>
+                        <span className="text-sm font-bold text-green-600">قيمة: {fmtIQD(item.price * item.qty, usdRate)}</span>
                       )}
                     </div>
                   </div>
@@ -950,7 +952,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
                 <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-sm">
                   <div className="flex justify-between font-bold">
                     <span>إجمالي قيمة المرتجع:</span>
-                    <span className="text-blue-700">${returnItems.reduce((s, i) => s + i.price * i.qty, 0).toFixed(2)}</span>
+                    <span className="text-blue-700">{fmtIQD(returnItems.reduce((s, i) => s + i.price * i.qty, 0), usdRate)}</span>
                   </div>
                   {editingOrder?.payment_method === 'credit' || editingOrder?.payment_method === 'partial' ? (
                     <div className="text-blue-600 mt-1">

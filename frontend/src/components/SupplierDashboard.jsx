@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../axios'
+import { fmtIQD } from '../utils/money.js'
 
 const SupplierDashboard = ({ user }) => {
   const isManager = user?.role === 'drug_store'
@@ -219,7 +220,7 @@ const SupplierDashboard = ({ user }) => {
                 <p className="font-bold text-gray-900">طلبية #{order.id}</p>
                 <p className="text-sm text-gray-600">الكاشير: {order.cashier?.name || order.pharmacy?.name || 'غير محدد'}</p>
                 <p className="text-sm text-gray-600">الحالة: {statusLabels[order.status] || order.status}</p>
-                <p className="font-bold text-gray-800 mt-1">${order.total_amount}</p>
+                <p className="font-bold text-gray-800 mt-1">{fmtIQD(order.total_amount)}</p>
               </button>
             ))}
             {orders.length === 0 && <p className="text-gray-500 text-center py-8">لا توجد طلبيات حالياً.</p>}

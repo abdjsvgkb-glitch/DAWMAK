@@ -28,6 +28,18 @@ return [
         'model' => env('GEMINI_MODEL', 'gemini-3.6-flash'),
     ],
 
+    'otp' => [
+        'enabled' => (bool) env('OTP_ENABLED', false),
+        'channel' => env('OTP_CHANNEL', 'none'),
+        'webhook_url' => env('OTP_WEBHOOK_URL', ''),
+        'webhook_token' => env('OTP_WEBHOOK_TOKEN'),
+    ],
+
+    'admin_alerts' => [
+        'enabled' => (bool) env('ADMIN_ALERTS_ENABLED', false),
+        'recipients' => array_values(array_filter(array_map('trim', explode(',', (string) env('ADMIN_ALERT_EMAILS', ''))))),
+    ],
+
     'openai' => [
         'key' => env('OPENAI_API_KEY'),
     ],

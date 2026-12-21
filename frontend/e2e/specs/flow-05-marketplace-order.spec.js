@@ -4,6 +4,7 @@ import { loginViaUI } from '../helpers/auth.js'
 import { loadAccounts } from '../helpers/accounts.js'
 
 const { accounts, stamp } = loadAccounts()
+const API = process.env.PW_API_URL || 'http://127.0.0.1:8000'
 
 // Flow 5 — Marketplace: a store orders from the drug store listing, then the order
 // appears in the drug store's supplier dashboard as pending.
@@ -15,27 +16,40 @@ test('store places a marketplace order to the drug store', async ({ page }, test
     await page.waitForURL((u) => u.pathname === '/marketplace')
     await expect(page.getByRole('heading', { name: 'المتجر' })).toBeVisible({ timeout: 25_000 })
 
-    // find the offer card for the drug store listing and add it to the cart
-    const offerCard = page.locator('div', { hasText: product }).filter({ has: page.getByRole('button', { name: 'أضف للسلة' }) }).first()
+    // The marketplace opens on the vendor directory. Enter the seeded seller
+    // first, then add its listing from the seller's product grid.
+    const vendorCard = page.locator('div.card').filter({ hasText: accounts.drugStore.name }).first()
+    await expect(vendorCard).toBeVisible({ timeout: 25_000 })
+    await vendorCard.click()
+
+    const offerCard = page.locator('div', { hasText: product }).filter({ has: page.getByRole('button', { name: 'أضف', exact: true }) }).first()
     await expect(offerCard).toBeVisible({ timeout: 25_000 })
-    await offerCard.getByRole('button', { name: 'أضف للسلة' }).click()
+    await offerCard.getByRole('button', { name: 'أضف', exact: true }).click()
 
     // open the cart and fill phone + location
-    await page.getByRole('button', { name: /السلة \(\d+\)/ }).first().click()
-    await page.getByPlaceholder('مثال: 0770000000').fill('07700001111')
-    await page.getByPlaceholder('مثال: باب المعظم').fill('جسر الجمهورية - بغداد')
+    await page.getByRole('button', { name: /^السلة/ }).first().click()
+    await page.getByPlaceholder('أدخل رقم الهاتف').fill('07700001111')
+    await page.getByPlaceholder('أدخل الموقع أو العنوان').fill('جسر الجمهورية - بغداد')
 
     await page.getByRole('button', { name: 'إرسال الطلب', exact: true }).click()
-    await expect
-      .poll(async () => page.evaluate(() => window.performance.getEntriesByType('navigation').length), { timeout: 5_000 })
-      .toBeGreaterThan(0)
-
     // the order should now be sitting with the drug store as pending
-    const myOrders = await page.request.get('http://127.0.0.1:8000/api/orders', {
-      headers: { Authorization: `Bearer ${accounts.store.token}` },
-    })
-    const orders = await myOrders.json()
-    audit.storeOrderCount = Array.isArray(orders) ? orders.length : 0
+    const findPlacedOrder = async () => {
+      const response = await page.request.get(`${API}/api/orders`, {
+        headers: { Authorization: `Bearer ${accounts.drugStore.token}` },
+      })
+      if (!response.ok()) return null
+      const orders = await response.json()
+      return orders.find((order) => {
+        const items = order.order_items || order.orderItems || []
+        return Number(order.drug_store_id) === Number(accounts.drugStore.id)
+          && items.some((item) => Number(item.product_id) === Number(accounts.productDS.id)
+            && (!accounts.productDS.marketplaceListingId || Number(item.listing_id) === Number(accounts.productDS.marketplaceListingId)))
+      }) ?? null
+    }
+    await expect.poll(findPlacedOrder, { timeout: 10_000 }).not.toBeNull()
+    const placedOrder = await findPlacedOrder()
+    expect(placedOrder.status).toBe('pending')
+    audit.storeOrderId = placedOrder.id
 
     await audit.screenshot('marketplace-order')
   } finally {
@@ -53,4 +67,17 @@ test('drug store sees the pending marketplace order in its supplier dashboard', 
     await expect(page.getByText('بانتظار الاعتماد').first()).toBeVisible({ timeout: 25_000 })
     await audit.screenshot('supplier-pending')
   } finally { await audit.end() }
+})
+
+test('store order history loads when opening /orders directly', async ({ page }, testInfo) => {
+  const audit = startAudit(page, { testInfo, flow: '5c-store-order-history' })
+  try {
+    await loginViaUI(page, accounts.store.email, accounts.store.password)
+    await page.goto('/orders')
+    await expect(page.getByText(accounts.productDS.name, { exact: true })).toBeVisible({ timeout: 25_000 })
+    await expect(page.getByText('قيد الانتظار').first()).toBeVisible({ timeout: 10_000 })
+    await audit.screenshot('store-order-history')
+  } finally {
+    await audit.end()
+  }
 })

@@ -132,13 +132,13 @@ export default function AdminUserDetails({ capabilities }) {
       </button>
 
       <div className="card card-pad">
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="h-16 w-16 rounded-2xl bg-accent-600 flex items-center justify-center text-white font-black text-2xl shrink-0">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:flex sm:flex-wrap sm:gap-4">
+          <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-[#26765d] flex items-center justify-center text-white font-black text-2xl shrink-0">
             {u.name?.charAt(0)}
           </div>
           <div className="flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-black text-gray-900 dark:text-white">{u.name}</h1>
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+              <h1 className="min-w-0 max-w-full break-words text-lg sm:text-xl font-black leading-snug text-gray-900 dark:text-white">{u.name}</h1>
               <RoleBadge role={u.role} />
               <span className={u.is_suspended ? 'badge-danger' : 'badge-success'}>
                 {u.is_suspended ? 'موقوف' : 'نشط'}
@@ -147,7 +147,7 @@ export default function AdminUserDetails({ capabilities }) {
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 truncate" dir="ltr">{u.email}</p>
             {u.store_name && <p className="text-sm text-gray-500 dark:text-gray-400 truncate">🏪 {u.store_name}</p>}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="col-span-2 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             {canManage && !u.is_suspended && (
               <button onClick={() => setShowExtend(true)} className="btn-primary btn-sm">تمديد</button>
             )}
@@ -169,7 +169,11 @@ export default function AdminUserDetails({ capabilities }) {
       </div>
 
       <div className="flex gap-2 flex-wrap">
-        {TABS.map((t) => (
+        {TABS.filter((t) => {
+          if (t.key === 'payments') return capabilities?.view_payments
+          if (t.key === 'audit') return capabilities?.view_audit_log
+          return true
+        }).map((t) => (
           <button key={t.key} onClick={() => setTab(t.key)} className={`badge cursor-pointer ${tab === t.key ? 'badge-accent' : 'badge-neutral'}`}>
             {t.label}
           </button>
@@ -195,11 +199,28 @@ export default function AdminUserDetails({ capabilities }) {
               <h3 className="font-bold text-gray-900 dark:text-white mb-3">نظرة سريعة</h3>
               <dl className="space-y-2 text-sm">
                 <InfoRow label="المنتجات" value={data.orders_summary.products} />
-                <InfoRow label="المرؤوسون" value={data.orders_summary.subordinates} />
+                <InfoRow label="عروض السوق" value={data.orders_summary.marketplace_listings} />
+                <InfoRow label="طلبات أرسلها" value={data.orders_summary.orders_placed} />
+                <InfoRow label="طلبات استلمها" value={data.orders_summary.orders_received} />
+                <InfoRow label="طلبات أُسندت له" value={data.orders_summary.orders_assigned} />
+                <InfoRow label="المخازن والفروع" value={data.orders_summary.warehouses} />
+                <InfoRow label="الموظفون" value={data.orders_summary.subordinates} />
                 <InfoRow label="العملاء" value={data.orders_summary.clients} />
-                <InfoRow label="طلبات الصيدلية" value={data.orders_summary.pharmacy_orders} />
-                <InfoRow label="طلبات المذخر" value={data.orders_summary.drug_store_orders} />
+                <InfoRow label="آخر طلب" value={formatDateTime(data.orders_summary.last_order_at)} />
+                <InfoRow label="آخر نشاط معروف" value={formatDateTime(data.orders_summary.last_activity_at)} />
               </dl>
+              {capabilities?.view_payments && data.email_summary && (
+                <div className="mt-5 rounded-xl border border-gray-100 dark:border-gray-700 p-4">
+                  <h4 className="font-bold text-gray-800 dark:text-gray-100 mb-3">تنبيهات البريد لهذا الحساب</h4>
+                  <div className="grid grid-cols-2 gap-3">
+                    <SummaryTile label="أحداث مسجلة" value={data.email_summary.events} cls="text-gray-800 dark:text-white" />
+                    <SummaryTile label="أُرسلت" value={data.email_summary.sent} cls="text-success-600 dark:text-success-400" />
+                    <SummaryTile label="بالانتظار" value={data.email_summary.queued} cls="text-warning-600 dark:text-warning-400" />
+                    <SummaryTile label="فشل إرسالها" value={data.email_summary.failed} cls="text-danger-600 dark:text-danger-400" />
+                  </div>
+                  {data.email_summary.skipped > 0 && <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">{data.email_summary.skipped} تنبيه بقي داخل النظام لأن البريد غير مفعّل أو غير مهيأ.</p>}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -260,11 +281,15 @@ export default function AdminUserDetails({ capabilities }) {
         )}
 
         {tab === 'orders' && (
-          <div className="grid md:grid-cols-4 gap-3 text-center">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-center">
             <SummaryTile label="منتجات" value={data.orders_summary.products} cls="text-accent-600 dark:text-accent-400" />
-            <SummaryTile label="مرؤوسون" value={data.orders_summary.subordinates} cls="text-success-600 dark:text-success-400" />
+            <SummaryTile label="عروض السوق" value={data.orders_summary.marketplace_listings} cls="text-success-600 dark:text-success-400" />
+            <SummaryTile label="طلبات مرسلة" value={data.orders_summary.orders_placed} cls="text-info-600 dark:text-info-400" />
+            <SummaryTile label="طلبات مستلمة" value={data.orders_summary.orders_received} cls="text-warning-600 dark:text-warning-400" />
+            <SummaryTile label="طلبات للمجهز" value={data.orders_summary.orders_assigned} cls="text-accent-600 dark:text-accent-400" />
+            <SummaryTile label="فروع ومخازن" value={data.orders_summary.warehouses} cls="text-success-600 dark:text-success-400" />
+            <SummaryTile label="موظفون" value={data.orders_summary.subordinates} cls="text-info-600 dark:text-info-400" />
             <SummaryTile label="عملاء" value={data.orders_summary.clients} cls="text-info-600 dark:text-info-400" />
-            <SummaryTile label="طلبات" value={data.orders_summary.pharmacy_orders + data.orders_summary.drug_store_orders} cls="text-warning-600 dark:text-warning-400" />
           </div>
         )}
 

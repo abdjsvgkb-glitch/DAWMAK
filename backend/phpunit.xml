@@ -16,6 +16,9 @@
         <env name="DB_USERNAME" value="postgres"/>
         <env name="DB_PASSWORD" value=""/>
         <!-- Tests run the checkout lifecycle against the sandbox/simulated gateway. -->
+        <env name="OTP_ENABLED" value="false" force="true"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="CACHE_DRIVER" value="array" force="true"/>
         <env name="APP_ENV" value="testing"/>
         <env name="PAYMENT_SIMULATE" value="true"/>
         <env name="FRONTEND_URL" value="http://localhost:5174"/>

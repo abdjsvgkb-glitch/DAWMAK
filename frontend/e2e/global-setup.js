@@ -15,10 +15,6 @@ const ADMIN = {
   email: requireEnv('PW_ADMIN_EMAIL'),
   password: requireEnv('PW_ADMIN_PASSWORD'),
 }
-const SUPPLIER = {
-  email: process.env.PW_SUPPLIER_EMAIL || requireEnv('PW_ADMIN_EMAIL'),
-  password: process.env.PW_SUPPLIER_PASSWORD || requireEnv('PW_ADMIN_PASSWORD'),
-}
 
 // One random strong password shared by every self-registered QA account (secure, non-repeating).
 const PASSWORD = randomBytes(16).toString('base64url') + 'A1!'
@@ -51,6 +47,16 @@ async function createAccount(stamp, key, name, role) {
   }
 }
 
+async function createSupplierAccount(parent, stamp) {
+  const email = `audit.supplier.${stamp}@dawmak-audit.test`
+  const r = await apiCall('POST', '/admin/users', {
+    token: parent.token,
+    body: { name: 'Audit Supplier', email, password: PASSWORD, role: 'supplier' },
+  })
+  if (!r.ok) throw new Error(`create supplier failed: ${r.status} ${JSON.stringify(r.data)}`)
+  return loginAs({ key: 'supplier', name: 'Audit Supplier', email, password: PASSWORD, role: 'supplier' })
+}
+
 async function loginAs(user) {
   const r = await apiCall('POST', '/login', { body: { email: user.email, password: user.password } })
   if (!r.ok) throw new Error(`login ${user.email} failed: ${r.status} ${JSON.stringify(r.data)}`)
@@ -81,13 +87,13 @@ export default async function globalSetup() {
   // 1) Accounts (self-registration is the only supported public flow for these roles)
   const pharmacyA = await createAccount(stamp, 'pa', 'Audit Pharmacy A', 'pharmacy')
   const pharmacyB = await createAccount(stamp, 'pb', 'Audit Pharmacy B', 'pharmacy')
-  const drugStore = await createAccount(stamp, 'ds', 'Audit Drug Store', 'drug_store')
+  const drugStore = await createAccount(stamp, 'ds', `Audit Drug Store ${stamp}`, 'drug_store')
   const store = await createAccount(stamp, 'st', 'Audit Store', 'store')
   const limitPharmacy = await createAccount(stamp, 'lim', 'Audit Limit Pharmacy', 'pharmacy')
 
-  // 2) Admin + supplier come from the seeded DB (cannot be self-registered)
+  // 2) Admin comes from the seeded DB; supplier is scoped under the test drug store.
   const admin = await loginAs(ADMIN)
-  const supplier = await loginAs(SUPPLIER)
+  const supplier = await createSupplierAccount(drugStore, stamp)
 
   // 3) Seed dedicated test data inside the test accounts (read-only audit never touches production data)
   const seeded = { pharmacyAProducts: [], pharmacyBProducts: [], drugStoreProducts: [], marketplaceListings: [], warehouses: [], orders: [] }
@@ -178,6 +184,7 @@ export default async function globalSetup() {
   out.accounts.productA = { id: prodA.id, barcode: prodA.barcode, name: prodA.name }
   out.accounts.productB = { id: prodB.id, barcode: prodB.barcode, name: prodB.name }
   out.accounts.productDS = { id: prodD.id, barcode: prodD.barcode, name: prodD.name }
+  out.accounts.productDS.marketplaceListingId = seeded.marketplaceListings[0]?.id ?? null
   out.accounts.warehouseId = seeded.warehouses[0]?.id ?? null
   writeFileSync(path.join('e2e-reports', 'accounts.json'), JSON.stringify(out, null, 2))
   console.log(`[global-setup] ready. accounts: ${Object.keys(out.accounts).join(', ')}`)

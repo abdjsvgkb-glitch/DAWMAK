@@ -22,7 +22,7 @@ class AdminController extends Controller
 {
     public function createUser(Request $request)
     {
-        if (!in_array(Auth::user()->role, ['admin', 'drug_store', 'pharmacy'], true)) {
+        if (!in_array(Auth::user()->role, ['admin', 'super_admin', 'drug_store', 'pharmacy'], true)) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
@@ -84,7 +84,7 @@ class AdminController extends Controller
 
     public function getUsers()
     {
-        if (!in_array(Auth::user()->role, ['admin', 'drug_store', 'pharmacy'], true)) {
+        if (!in_array(Auth::user()->role, ['admin', 'super_admin', 'drug_store', 'pharmacy'], true)) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
@@ -105,7 +105,7 @@ class AdminController extends Controller
 
     public function upgradeUserRole(Request $request)
     {
-        if (Auth::user()->role !== 'admin') {
+        if (!\App\Services\AdminAuthorization::isFullAdmin(Auth::user())) {
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
@@ -115,6 +115,9 @@ class AdminController extends Controller
         ]);
 
         $targetUser = User::find($request->user_id);
+        if (\App\Services\AdminAuthorization::isAdmin($targetUser)) {
+            return response()->json(['message' => 'لا يمكن تغيير دور حساب إداري.'], 403);
+        }
         $newRole = $this->normalizeRole($request->new_role);
         $oldRole = $targetUser->role;
 
@@ -609,19 +612,38 @@ class AdminController extends Controller
     }
 
     // ─── DELETE USER ───────────────────────────────────────────────────
+    /** Owner grants extra rights to one of their own cashiers. */
+    public function setStaffPermissions(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'permissions' => 'present|array',
+            'permissions.*' => 'string|in:add_stock',
+        ]);
+        $auth = Auth::user();
+        $staff = User::findOrFail($id);
+
+        if ($staff->role !== 'cashier' || ((int) $staff->parent_id !== (int) $auth->id && !\App\Services\AdminAuthorization::isFullAdmin($auth))) {
+            return response()->json(['message' => 'غير مصرح.'], 403);
+        }
+
+        $staff->update(['permissions' => array_values(array_unique($validated['permissions']))]);
+
+        return response()->json(['permissions' => $staff->permissions]);
+    }
+
     public function deleteUser($id)
     {
         $auth = Auth::user();
 
         $user = User::findOrFail($id);
 
-        if ($auth->role !== 'admin') {
+        if (!\App\Services\AdminAuthorization::isFullAdmin($auth)) {
             if (!in_array($auth->role, ['drug_store', 'pharmacy'], true) || $user->parent_id !== $auth->id) {
                 return response()->json(['message' => 'Unauthorized'], 403);
             }
         }
 
-        if ($user->role === 'admin') {
+        if (\App\Services\AdminAuthorization::isAdmin($user)) {
             return response()->json(['message' => 'لا يمكن حذف حساب المدير.'], 422);
         }
 

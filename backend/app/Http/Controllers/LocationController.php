@@ -27,7 +27,14 @@ class LocationController extends Controller
 
     public function locations()
     {
+        $authUser = Auth::user();
         $users = User::whereIn('role', ['captain', 'supplier', 'drug_store'])
+            ->when($authUser && $authUser->role !== 'admin', function ($q) use ($authUser) {
+                $q->where(function ($sub) use ($authUser) {
+                    $sub->where('id', $authUser->id)
+                        ->orWhere('parent_id', $authUser->id);
+                });
+            })
             ->whereNotNull('location_lat')
             ->whereNotNull('location_lng')
             ->orderByDesc('location_updated_at')

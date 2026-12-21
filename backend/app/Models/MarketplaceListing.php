@@ -20,6 +20,11 @@ class MarketplaceListing extends Model
         'description',
     ];
 
+    protected $casts = [
+        'marketplace_price' => 'float',
+        'discount_percent' => 'float',
+    ];
+
     public function makhkhir(): BelongsTo
     {
         return $this->belongsTo(User::class, 'makhkhir_id');

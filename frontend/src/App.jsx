@@ -1,5 +1,5 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
-import { useEffect, useState, Component } from 'react'
+import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
+import { useEffect, useState, Component, lazy, Suspense } from 'react'
 import Login from './components/Login'
 
 class ErrorBoundary extends Component {
@@ -11,60 +11,72 @@ class ErrorBoundary extends Component {
     return this.props.children
   }
 }
-import Sidebar from './components/Sidebar'
-import Dashboard from './components/Dashboard'
-import Inventory from './components/Inventory'
-import Sales from './components/Sales'
-import Warehouses from './components/Warehouses'
-import Returns from './components/Returns'
-import Warranty from './components/Warranty'
-import ExcelImport from './components/ExcelImport'
-import BonusEngine from './components/BonusEngine'
-import HistoryLogs from './components/HistoryLogs'
-import Warnings from './components/Warnings'
-import Delivery from './components/Delivery'
-import Debt from './components/Debt'
-import Marketplace from './components/Marketplace'
-import PharmacyDashboard from './components/PharmacyDashboard'
-import PosSystem from './components/PosSystem'
-import CaptainPortal from './components/CaptainPortal'
-import AiAssistant from './components/AiAssistant'
-import PharmacyPos from './components/PharmacyPos'
-import PharmacyInventory from './components/PharmacyInventory'
-import DrugMaster from './components/DrugMaster'
-import Branches from './components/Branches'
-import PharmacyReports from './components/PharmacyReports'
-import PharmacyStaff from './components/PharmacyStaff'
-import AdminUserManagement from './components/AdminUserManagement'
-import AdminTaskManagement from './components/AdminTaskManagement'
-import SupplierDashboard from './components/SupplierDashboard'
-import WorkerDashboard from './components/WorkerDashboard'
-import ReportsDashboard from './components/ReportsDashboard'
-import Notifications from './components/Notifications'
-import PharmacySettings from './components/PharmacySettings'
-import SubscriptionPage from './components/SubscriptionPage'
-import StorePromo from './components/StorePromo'
-import PaymentResult from './components/PaymentResult'
-import PaymentSimulate from './components/PaymentSimulate'
-import DrugStoreSettings from './components/DrugStoreSettings'
-import AdminDashboard from './components/AdminDashboard'
-import AdminPlans from './components/AdminPlans'
+import Sidebar, { NAV, normalizeRole } from './components/Sidebar'
+import BottomNav from './components/BottomNav'
+const Dashboard = lazy(() => import('./components/Dashboard'))
+const Inventory = lazy(() => import('./components/Inventory'))
+const Sales = lazy(() => import('./components/Sales'))
+const Warehouses = lazy(() => import('./components/Warehouses'))
+const Returns = lazy(() => import('./components/Returns'))
+const Warranty = lazy(() => import('./components/Warranty'))
+const ExcelImport = lazy(() => import('./components/ExcelImport'))
+const BonusEngine = lazy(() => import('./components/BonusEngine'))
+const HistoryLogs = lazy(() => import('./components/HistoryLogs'))
+const Warnings = lazy(() => import('./components/Warnings'))
+const Delivery = lazy(() => import('./components/Delivery'))
+const Debt = lazy(() => import('./components/Debt'))
+const Marketplace = lazy(() => import('./components/Marketplace'))
+const PharmacyDashboard = lazy(() => import('./components/PharmacyDashboard'))
+const PosSystem = lazy(() => import('./components/PosSystem'))
+const CaptainPortal = lazy(() => import('./components/CaptainPortal'))
+const AiAssistant = lazy(() => import('./components/AiAssistant'))
+const SmartScan = lazy(() => import('./components/SmartScan'))
+const PharmacyPos = lazy(() => import('./components/PharmacyPos'))
+const PharmacyInventory = lazy(() => import('./components/PharmacyInventory'))
+const DrugMaster = lazy(() => import('./components/DrugMaster'))
+const Branches = lazy(() => import('./components/Branches'))
+const PharmacyReports = lazy(() => import('./components/PharmacyReports'))
+const PharmacyStaff = lazy(() => import('./components/PharmacyStaff'))
+const AdminUserManagement = lazy(() => import('./components/AdminUserManagement'))
+const AdminTaskManagement = lazy(() => import('./components/AdminTaskManagement'))
+const SupplierDashboard = lazy(() => import('./components/SupplierDashboard'))
+const WorkerDashboard = lazy(() => import('./components/WorkerDashboard'))
+const ReportsDashboard = lazy(() => import('./components/ReportsDashboard'))
+const Notifications = lazy(() => import('./components/Notifications'))
+const SupportPage = lazy(() => import('./components/SupportPage'))
+const PharmacySettings = lazy(() => import('./components/PharmacySettings'))
+const SubscriptionPage = lazy(() => import('./components/SubscriptionPage'))
+const StorePromo = lazy(() => import('./components/StorePromo'))
+const PaymentResult = lazy(() => import('./components/PaymentResult'))
+const PaymentSimulate = lazy(() => import('./components/PaymentSimulate'))
+const DrugStoreSettings = lazy(() => import('./components/DrugStoreSettings'))
+const AdminDashboard = lazy(() => import('./components/AdminDashboard'))
+const AdminPlans = lazy(() => import('./components/AdminPlans'))
 import api from './axios'
 import { ThemeProvider } from './ThemeContext'
 import { ToastProvider } from './components/admin/ToastContext'
 import AdminLayout from './components/admin/AdminLayout'
-import PremiumDashboard from './components/admin/AdminDashboard'
-import AdminUsers from './components/admin/AdminUsers'
-import AdminUserDetails from './components/admin/AdminUserDetails'
-import AdminSubscriptions from './components/admin/AdminSubscriptions'
-import AdminPlansPage from './components/admin/AdminPlansPage'
-import AdminPayments from './components/admin/AdminPayments'
-import AdminUpgradeRequests from './components/admin/AdminUpgradeRequests'
-import AdminAuditLog from './components/admin/AdminAuditLog'
-import AdminNotifications from './components/admin/AdminNotifications'
-import AdminSettings from './components/admin/AdminSettings'
-import AdminManagers from './components/admin/AdminManagers'
+const PremiumDashboard = lazy(() => import('./components/admin/AdminDashboard'))
+const AdminUsers = lazy(() => import('./components/admin/AdminUsers'))
+const AdminUserDetails = lazy(() => import('./components/admin/AdminUserDetails'))
+const AdminSubscriptions = lazy(() => import('./components/admin/AdminSubscriptions'))
+const AdminPlansPage = lazy(() => import('./components/admin/AdminPlansPage'))
+const AdminPayments = lazy(() => import('./components/admin/AdminPayments'))
+const AdminUpgradeRequests = lazy(() => import('./components/admin/AdminUpgradeRequests'))
+const AdminAuditLog = lazy(() => import('./components/admin/AdminAuditLog'))
+const AdminNotifications = lazy(() => import('./components/admin/AdminNotifications'))
+const AdminSupportInbox = lazy(() => import('./components/admin/AdminSupportInbox'))
+const AdminSettings = lazy(() => import('./components/admin/AdminSettings'))
+const AdminManagers = lazy(() => import('./components/admin/AdminManagers'))
 import ImpersonationBanner from './components/admin/ImpersonationBanner'
+
+function WorkspacePageTitle({ role }) {
+  const { pathname } = useLocation()
+  const items = (NAV[normalizeRole(role)] || []).flatMap((group) => group.items)
+  const active = [...items].sort((a, b) => b[1].length - a[1].length)
+    .find(([, path]) => pathname === path || (path !== '/' && pathname.startsWith(`${path}/`)))
+  return <span className="md:hidden min-w-0 truncate text-sm font-extrabold text-gray-900 dark:text-white">{active?.[0]?.split(' ')[0] || 'داوماك'}</span>
+}
 
 function App() {
   const [user, setUser] = useState(null)
@@ -72,7 +84,7 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 768 : true))
   const [activeMarketCategory, setActiveMarketCategory] = useState('all')
   const [selectedWarehouse, setSelectedWarehouse] = useState(null)
-  const [usdRate, setUsdRate] = useState(1500)
+  const [usdRate, setUsdRate] = useState(1)
   const [discounts, setDiscounts] = useState([])
   const [invoices, setInvoices] = useState([])
   const [warehouses, setWarehouses] = useState([])
@@ -96,7 +108,7 @@ function App() {
     if (!user) return
     api.get('/settings/usd-rate')
       .then((response) => {
-        if (response.data.success) setUsdRate(parseFloat(response.data.rate))
+        if (response.data.success) setUsdRate(1)
       })
       .catch(() => {})
   }, [user])
@@ -110,7 +122,7 @@ function App() {
 
   useEffect(() => {
     const r = String(user?.role || '').trim().toLowerCase()
-    if (!['super_admin', 'superadmin', 'سوبر ادمن', 'support_admin', 'supportadmin', 'دعم'].includes(r)) return
+    if (!['admin', 'مدير', 'super_admin', 'superadmin', 'سوبر ادمن', 'support_admin', 'supportadmin', 'دعم'].includes(r)) return
     api.get('/admin/me')
       .then((res) => {
         if (res.data.capabilities) setCaps(res.data.capabilities)
@@ -129,10 +141,23 @@ function App() {
   }
 
   const handleLogout = () => {
-    localStorage.removeItem('user')
-    localStorage.removeItem('token')
-    sessionStorage.removeItem('user')
-    sessionStorage.removeItem('token')
+    // Every per-account key the app writes (kept in sync with the localStorage
+    // calls in components). darkMode / app_version are device preferences.
+    ;[
+      'user', 'token',
+      'pharmacy_name', 'pharmacy_address', 'pharmacy_phone',
+      'dawmak_store_name', 'dawmak_store_address', 'dawmak_store_phone',
+      'marketplace_phone', 'marketplace_location',
+      'dawmak_impersonating', 'dawmak_impersonating_id', 'dawmak_impersonating_name', 'dawmak_impersonating_original',
+      'dawmak_original_admin_user', 'dawmak_original_admin_token', 'dawmak_original_admin_name', 'dawmak_original_admin_id',
+      'pharmacy_settings', 'store_settings', 'dawmak_settings',
+    ].forEach((k) => {
+      localStorage.removeItem(k)
+      sessionStorage.removeItem(k)
+    })
+    if (window.location.pathname !== '/') {
+      window.history.replaceState(null, '', '/')
+    }
     setUser(null)
     setCaps({})
   }
@@ -165,7 +190,7 @@ function App() {
   const isAdmin = role === 'admin'
   const isSuperAdmin = role === 'super_admin'
   const isSupportAdmin = role === 'support_admin'
-  const isAdminPortal = isSuperAdmin || isSupportAdmin
+  const isAdminPortal = isAdmin || isSuperAdmin || isSupportAdmin
   const isSupplier = role === 'supplier'
   const isWorker = role === 'worker'
   const isCashier = role === 'cashier'
@@ -189,9 +214,10 @@ function App() {
       <ToastProvider>
         <ThemeProvider>
           <Router>
+            <Suspense fallback={<div className='p-8 text-center'>جارٍ التحميل…</div>}>
             <Routes>
               <Route path="/" element={<Navigate to="/admin" replace />} />
-              <Route path="/admin" element={<AdminLayout user={user} onLogout={handleLogout} />}>
+              <Route path="/admin" element={<AdminLayout user={user} onLogout={handleLogout} capabilities={caps} />}>
                 <Route index element={<PremiumDashboard role={role} capabilities={caps} />} />
                 <Route path="users" element={<AdminUsers capabilities={caps} />} />
                 <Route path="users/:id" element={<AdminUserDetails capabilities={caps} />} />
@@ -200,12 +226,14 @@ function App() {
                 <Route path="payments" element={<AdminPayments capabilities={caps} />} />
                 <Route path="upgrade-requests" element={<AdminUpgradeRequests capabilities={caps} />} />
                 <Route path="audit-log" element={<AdminAuditLog />} />
-                <Route path="notifications" element={<AdminNotifications />} />
+                <Route path="notifications" element={<AdminNotifications capabilities={caps} />} />
+                <Route path="support" element={<AdminSupportInbox />} />
                 <Route path="settings" element={<AdminSettings capabilities={caps} />} />
                 <Route path="managers" element={<AdminManagers />} />
               </Route>
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>
+            </Suspense>
           </Router>
         </ThemeProvider>
       </ToastProvider>
@@ -217,7 +245,7 @@ function App() {
     <ThemeProvider>
     <Router>
       <ImpersonationBanner />
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 dark:text-white flex flex-col md:flex-row overflow-x-hidden max-w-full" dir="rtl">
+      <div className="min-h-screen bg-[#f6f7f5] dark:bg-gray-950 dark:text-white flex flex-col md:flex-row overflow-x-hidden max-w-full" dir="rtl">
         <Sidebar
           user={{ ...user, roleLabel: roleLabels[role] || role }}
           isOpen={sidebarOpen}
@@ -231,35 +259,50 @@ function App() {
         />
 
         <div className="flex-1 min-h-screen flex flex-col min-w-0 overflow-x-hidden">
-          <header className="bg-white/90 dark:bg-gray-900/90 backdrop-blur-md border-b border-gray-200/80 dark:border-gray-700 h-16 flex items-center justify-between px-4 md:px-6 sticky top-0 z-40">
-            <div className="flex items-center gap-3">
+          <header className="bg-white dark:bg-gray-950 border-b border-[#e7e9e5] dark:border-gray-800 h-[60px] md:h-16 flex items-center justify-between px-3 sm:px-4 md:px-6 sticky top-0 z-40">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 onClick={() => setSidebarOpen(!sidebarOpen)}
-                className="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                className="text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white w-10 h-10 shrink-0 flex items-center justify-center rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                 aria-label="القائمة"
               >
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
               </button>
+              <WorkspacePageTitle role={role} />
               <span className="hidden lg:inline-flex items-center gap-2 text-[13px] text-gray-400 dark:text-gray-500 font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-success-500" />
                 النظام يعمل بنجاح
               </span>
             </div>
-            <div className="flex items-center gap-3">
-              <div className="text-left max-w-[40vw] sm:max-w-none">
+            <div className="flex items-center gap-2 sm:gap-3">
+              {!isAdmin && (
+                <Link
+                  to="/ai-assistant"
+                  title="المساعد الذكي"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-accent-50 dark:bg-accent-900/40 text-accent-700 dark:text-accent-300 border border-accent-200 dark:border-accent-700/60 hover:bg-accent-100 dark:hover:bg-accent-900/60 text-xs sm:text-sm font-bold transition-colors shrink-0"
+                >
+                  <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z" />
+                  </svg>
+                  <span className="hidden sm:inline">الذكاء الاصطناعي</span>
+                  <span className="sm:hidden">AI</span>
+                </Link>
+              )}
+              <div className="hidden sm:block text-left max-w-[36vw] sm:max-w-none">
                 <p className="text-gray-900 dark:text-white font-black text-sm md:text-base leading-tight truncate">{headerStoreName || user.name}</p>
                 <p className="text-gray-400 dark:text-gray-500 text-xs font-medium truncate">{roleLabels[role] || role}</p>
               </div>
-              <div className="w-10 h-10 rounded-full bg-accent-600 flex items-center justify-center shadow-sm ring-2 ring-white dark:ring-gray-800">
-                <span className="text-white font-bold text-lg">{user.name?.charAt(0)}</span>
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-accent-600 flex items-center justify-center shadow-sm ring-2 ring-white dark:ring-gray-800">
+                <span className="text-white font-bold text-base sm:text-lg">{user.name?.charAt(0)}</span>
               </div>
             </div>
           </header>
 
-          <main className="flex-1 p-4 md:p-6">
+          <main className="flex-1 p-3 sm:p-4 md:p-6">
             <ErrorBoundary>
+            <Suspense fallback={<div className='p-8 text-center'>جارٍ التحميل…</div>}>
             <Routes>
               {isAdmin && (
         <>
@@ -268,6 +311,9 @@ function App() {
           <Route path="/admin/plans" element={<AdminPlans />} />
         </>
       )}
+
+      <Route path="/notifications" element={<Notifications />} />
+      <Route path="/support" element={<SupportPage />} />
 
       {isCashier && (
         <>
@@ -301,10 +347,14 @@ function App() {
           <Route path="/dashboard" element={<Dashboard user={user} />} />
           <Route path="/supplier/orders" element={<SupplierDashboard user={user} />} />
           <Route path="/inventory" element={<Inventory user={user} discounts={discounts} setDiscounts={setDiscounts} invoices={invoices} setInvoices={setInvoices} usdRate={usdRate} />} />
+          <Route path="/inventory/audit" element={<Inventory user={user} discounts={discounts} setDiscounts={setDiscounts} invoices={invoices} setInvoices={setInvoices} usdRate={usdRate} initialTab="audit" />} />
+          <Route path="/my-store" element={<Inventory user={user} discounts={discounts} setDiscounts={setDiscounts} invoices={invoices} setInvoices={setInvoices} usdRate={usdRate} initialTab="my-store" />} />
+          <Route path="/preparers" element={<Inventory user={user} discounts={discounts} setDiscounts={setDiscounts} invoices={invoices} setInvoices={setInvoices} usdRate={usdRate} initialTab="preparers" />} />
           <Route path="/pos" element={<PosSystem user={user} usdRate={usdRate} setUsdRate={setUsdRate} />} />
-          <Route path="/sales" element={<Sales user={user} invoices={invoices} setInvoices={setInvoices} />} />
+          <Route path="/sales" element={<Sales user={user} invoices={invoices} setInvoices={setInvoices} usdRate={usdRate} />} />
           <Route path="/import" element={<ExcelImport user={user} />} />
           <Route path="/ai-assistant" element={<AiAssistant user={user} />} />
+          <Route path="/smart-scan" element={<SmartScan user={user} />} />
           <Route path="/warehouses" element={<Warehouses user={user} />} />
           <Route path="/returns" element={<Returns user={user} />} />
           <Route path="/warranty" element={<Warranty user={user} />} />
@@ -314,7 +364,6 @@ function App() {
           <Route path="/delivery" element={<Delivery user={user} />} />
           <Route path="/debt" element={<Debt user={user} usdRate={usdRate} />} />
           <Route path="/reports" element={<ReportsDashboard user={user} usdRate={usdRate} />} />
-          <Route path="/notifications" element={<Notifications />} />
           <Route path="/subscription" element={<SubscriptionPage user={user} />} />
           <Route path="/settings" element={<DrugStoreSettings user={user} />} />
         </>
@@ -331,7 +380,7 @@ function App() {
         <>
           <Route path="/" element={<Navigate to="/marketplace" replace />} />
           <Route path="/marketplace" element={<ErrorBoundary><Marketplace user={user} activeCategory={activeMarketCategory} selectedWarehouse={selectedWarehouse} warehouses={warehouses} discounts={discounts} usdRate={usdRate} /></ErrorBoundary>} />
-          <Route path="/orders" element={<Sales user={user} invoices={invoices} setInvoices={setInvoices} />} />
+          <Route path="/orders" element={<ErrorBoundary><Marketplace user={user} initialTab="orders" activeCategory={activeMarketCategory} selectedWarehouse={selectedWarehouse} warehouses={warehouses} discounts={discounts} usdRate={usdRate} /></ErrorBoundary>} />
           <Route path="/subscription" element={<SubscriptionPage user={user} onUpgraded={handleStoreUpgrade} />} />
         </>
       )}
@@ -340,7 +389,8 @@ function App() {
                 <>
                   <Route path="/" element={<Navigate to="/dashboard" replace />} />
                   <Route path="/dashboard" element={<PharmacyDashboard user={user} />} />
-                  <Route path="/marketplace" element={<Marketplace user={user} activeCategory={activeMarketCategory} selectedWarehouse={selectedWarehouse} warehouses={warehouses} discounts={discounts} usdRate={usdRate} />} />
+                  <Route path="/marketplace" element={<ErrorBoundary><Marketplace user={user} activeCategory={activeMarketCategory} selectedWarehouse={selectedWarehouse} warehouses={warehouses} discounts={discounts} usdRate={usdRate} /></ErrorBoundary>} />
+                  <Route path="/orders" element={<ErrorBoundary><Marketplace user={user} initialTab="orders" activeCategory={activeMarketCategory} selectedWarehouse={selectedWarehouse} warehouses={warehouses} discounts={discounts} usdRate={usdRate} /></ErrorBoundary>} />
                   <Route path="/pharmacy/pos" element={<ErrorBoundary><PharmacyPos user={user} usdRate={usdRate} setUsdRate={setUsdRate} /></ErrorBoundary>} />
                   <Route path="/pharmacy/inventory" element={<PharmacyInventory />} />
                   <Route path="/drug-masters" element={<DrugMaster />} />
@@ -348,10 +398,10 @@ function App() {
                   <Route path="/pharmacy/reports" element={<PharmacyReports user={user} usdRate={usdRate} />} />
                   <Route path="/pharmacy/staff" element={<PharmacyStaff user={user} />} />
                   <Route path="/ai-assistant" element={<AiAssistant />} />
+                  <Route path="/smart-scan" element={<SmartScan user={user} />} />
                   <Route path="/debt" element={<Debt user={user} usdRate={usdRate} />} />
                   <Route path="/import" element={<ExcelImport />} />
                   <Route path="/warnings" element={<Warnings user={user} />} />
-                  <Route path="/notifications" element={<Notifications />} />
                   <Route path="/subscription" element={<SubscriptionPage user={user} />} />
                   <Route path="/settings" element={<PharmacySettings />} />
                 </>
@@ -370,8 +420,10 @@ function App() {
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </Suspense>
             </ErrorBoundary>
           </main>
+          <BottomNav role={user?.role} onMore={() => setSidebarOpen(true)} />
         </div>
       </div>
     </Router>

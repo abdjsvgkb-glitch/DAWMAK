@@ -32,6 +32,8 @@ class Delivery extends Model
         'accepted_at' => 'datetime',
         'received_at' => 'datetime',
         'delivered_at' => 'datetime',
+        'location_lat' => 'float',
+        'location_lng' => 'float',
     ];
 
     public function order()

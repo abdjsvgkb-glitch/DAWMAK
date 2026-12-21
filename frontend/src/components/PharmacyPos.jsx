@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
-import Quagga from 'quagga'
+import Quagga from '@ericblade/quagga2'
 import api from '../axios.js'
+import { saveCatalog, loadCatalog, queueSale, queued, failed, syncSales } from '../offline.js'
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner'
+import { fmtIQD } from '../utils/money'
+import { normalizeBarcode } from '../utils/barcode'
 
 export default function PharmacyPos({ user, usdRate, setUsdRate }) {
   const [items, setItems] = useState([])
@@ -26,6 +29,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
   const fileInputRef = useRef(null)
   const searchInputRef = useRef(null)
   const manualBarcodeInputRef = useRef(null)
+  const cameraReadInFlight = useRef(false)
 
   useEffect(() => {
     const onKey = (e) => {
@@ -50,14 +54,33 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
     { endpoint: '/pharmacy/pos/barcode/{barcode}', enabled: !showCameraScanner }
   )
 
-  useEffect(() => { fetchItems(); fetchClients() }, [])
+  useEffect(() => {
+    fetchItems()
+    fetchClients()
+    try {
+      const raw = sessionStorage.getItem('smart_scan_pos_cart')
+      if (raw) {
+        sessionStorage.removeItem('smart_scan_pos_cart')
+        const imported = JSON.parse(raw)
+        if (Array.isArray(imported) && imported.length > 0) {
+          setCart(imported.map((item) => ({
+            ...item,
+            qty: Math.min(item.requested_qty || 1, item.quantity || 1),
+          })))
+          setMessage(`✓ تم استيراد ${imported.length} صنف من الماسح الذكي إلى الفاتورة.`)
+        }
+      }
+    } catch {}
+  }, [])
 
   const fetchItems = async () => {
     setLoadingInventory(true)
     try {
-      const res = await api.get('/pharmacy/pos/inventory')
-      setItems(Array.isArray(res.data) ? res.data : [])
-    } catch { setItems([]) }
+      const res = await api.get('/pharmacy/pos/inventory', { params: { limit: 5000 } })
+      const list = Array.isArray(res.data) ? res.data : []
+      setItems(list)
+      saveCatalog(user?.id, list)
+    } catch { setItems(loadCatalog(user?.id)) }
     finally { setLoadingInventory(false) }
   }
 
@@ -75,13 +98,15 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
       const res = await api.get('/pharmacy/pos/search', { params: { q: search } })
       const results = Array.isArray(res.data) ? res.data : []
       setItems(results.length > 0 ? groupItems(results) : [])
-    } catch { setItems([]) }
+    } catch { setItems(loadCatalog(user?.id, search.trim())) }
   }
 
   const searchByBarcode = async (barcode) => {
     if (!barcode) return
     try {
-      const res = await api.get(`/pharmacy/pos/barcode/${barcode}`)
+      const normalized = normalizeBarcode(barcode)
+      if (!normalized) return
+      const res = await api.get(`/pharmacy/pos/barcode/${encodeURIComponent(normalized)}`)
       if (res.data) addToCart(res.data)
       else setMessage('المنتج غير موجود في المخزون.')
     } catch { setMessage('المنتج غير موجود في المخزون.') }
@@ -100,11 +125,15 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
       if (err) { console.error('Quagga init error:', err); setMessage('تعذر الوصول إلى الكاميرا.'); return }
       setMessage('')
       Quagga.start()
+      cameraReadInFlight.current = false
       Quagga.onDetected(async (result) => {
         const code = result.codeResult.code
-        if (!code) return
-        setBarcodeDetected(code)
-        setMessage(`تم التعرف: ${code} - جاري البحث...`)
+        const normalized = normalizeBarcode(code)
+        if (!normalized || normalized.length < 4 || cameraReadInFlight.current) return
+        cameraReadInFlight.current = true
+        Quagga.offDetected()
+        setBarcodeDetected(normalized)
+        setMessage(`تم التعرف: ${normalized} - جاري البحث...`)
         Quagga.stop()
         await searchByBarcode(code)
         setShowCameraScanner(false)
@@ -216,11 +245,24 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
   const cartBonusTotal = cart.reduce((s, c) => s + bonusCountFor(c), 0)
   const discountVal = subtotal * (discountPercent / 100)
   const total = subtotal - discountVal
-  const safeUsdRate = usdRate || 1500
+  const safeUsdRate = usdRate || 1
   const totalIQD = total * safeUsdRate
   const paidNum = parseFloat(amountPaid) || 0
   const dueAmount = Math.max(0, total - paidNum)
   const changeDue = Math.max(0, paidNum - total)
+
+  const [pending, setPending] = useState(() => queued(user?.id).length)
+  const [rejected, setRejected] = useState(() => failed(user?.id).length)
+  useEffect(() => {
+    const run = async () => {
+      await syncSales(user?.id)
+      setPending(queued(user?.id).length); setRejected(failed(user?.id).length)
+    }
+    run()
+    window.addEventListener('online', run)
+    const t = setInterval(run, 30000)
+    return () => { window.removeEventListener('online', run); clearInterval(t) }
+  }, [user?.id])
 
   const submitOrder = async () => {
     if (cart.length === 0) return setMessage('أضف منتجات للسلة أولاً.')
@@ -228,8 +270,9 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
     if (paymentMethod === 'cash' && paidNum <= 0) return setMessage('أدخل المبلغ المدفوع.')
 
     setLoading(true); setMessage('')
-    try {
-      const res = await api.post('/pharmacy/pos/checkout', {
+    // same reference on retry/sync, so the server records the sale once
+    const sale = {
+      client_ref: `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`,
         client_id: selectedClient || null,
         customer_name: customerName || null,
         customer_phone: customerPhone || null,
@@ -237,7 +280,9 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
         discount_percent: parseFloat(discountPercent || 0),
         payment_method: paymentMethod,
         amount_paid: paidNum,
-      })
+    }
+    try {
+      const res = await api.post('/pharmacy/pos/checkout', sale)
 
       const { order, low_stock_alerts } = res.data
       if (low_stock_alerts?.length > 0) setLowStockAlerts(low_stock_alerts)
@@ -252,13 +297,26 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
       printReceipt(order)
       fetchItems()
     } catch (err) {
+      if (!err.response && paymentMethod === 'cash' && paidNum >= total - 0.01) {
+        queueSale(user?.id, sale)
+        setPending(queued(user?.id).length)
+        setCart([]); setAmountPaid(''); setDiscountPercent(0)
+        setMessage('💾 ماكو اتصال: انحفظت الفاتورة وراح تترفع تلقائياً.')
+        return
+      }
+      if (!err.response) return setMessage('بدون نت يتوفر البيع النقدي الكامل فقط.')
       setMessage(err.response?.data?.message || '❌ فشلت عملية البيع.')
     } finally { setLoading(false) }
   }
 
   const printReceipt = (order) => {
-    const formatPrice = (n) => (parseFloat(n || 0).toFixed(2))
-    const itemsHtml = (order.order_items || order.orderItems || []).map((i) => `
+    const formatPrice = (n) => fmtIQD(n, safeUsdRate)
+    const receiptItems = order.order_items || order.orderItems || []
+    const subtotalBeforeDiscount = receiptItems
+      .filter((item) => !item.is_bonus)
+      .reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 0), 0)
+    const discountAmount = Math.max(0, subtotalBeforeDiscount - (Number(order.total_amount) || 0))
+    const itemsHtml = receiptItems.map((i) => `
       <tr>
         <td style="padding:8px 12px;border-bottom:1px solid #ddd;text-align:right">${i.product?.name || 'منتج'}</td>
         <td style="padding:8px 12px;border-bottom:1px solid #ddd;text-align:center">${i.quantity}</td>
@@ -267,8 +325,17 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
       </tr>
     `).join('')
 
+    const size = localStorage.getItem('receipt_size') || 'a4'
+    const thermalCss = size === 'a4' ? '' : `@page { size: ${size}mm auto; margin: 2mm }
+      body { padding:0 !important; font-size:11px }
+      .invoice { box-shadow:none !important; border-radius:0 !important; max-width:none !important }
+      .header { background:none !important; color:#000 !important; padding:6px !important }
+      .header h1 { font-size:16px !important }
+      td, th { padding:2px 3px !important; font-size:11px !important }
+      .info { padding:6px !important; background:none !important }`
     const content = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><title>فاتورة #${order.id}</title>
     <style>
+      ${thermalCss}
       * { margin:0; padding:0; box-sizing:border-box; }
       body { font-family:'Segoe UI',Tahoma,sans-serif; padding:30px; direction:rtl; color:#333; }
       .invoice { max-width:750px; margin:0 auto; background:#fff; border-radius:12px; box-shadow:0 4px 20px rgba(0,0,0,0.08); overflow:hidden; }
@@ -297,18 +364,24 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
       </div>
       <table><thead><tr><th>المنتج</th><th>الكمية</th><th>سعر القطعة</th><th>الإجمالي</th></tr></thead><tbody>${itemsHtml}</tbody></table>
       <div class="totals">
-        <div class="row"><span>المجموع</span><span>${formatPrice(order.total_amount)} $</span></div>
-        ${order.discount_percent > 0 ? `<div class="row"><span>الخصم (${order.discount_percent}%)</span><span>-${formatPrice(order.total_amount * order.discount_percent / 100)} $</span></div>` : ''}
-        <div class="row"><span>المدفوع</span><span>${formatPrice(order.amount_paid)} $</span></div>
-        ${order.due_amount > 0 ? `<div class="row"><span>المتبقي</span><span>${formatPrice(order.due_amount)} $</span></div>` : ''}
-        ${order.change_due > 0 ? `<div class="row"><span>الباقي</span><span>${formatPrice(order.change_due)} $</span></div>` : ''}
-        <div class="final"><span>الإجمالي</span><span>${formatPrice(order.total_amount)} $ / ${(order.total_amount * safeUsdRate).toLocaleString()} د.ع</span></div>
+        <div class="row"><span>المجموع قبل الخصم</span><span>${formatPrice(subtotalBeforeDiscount)}</span></div>
+        ${order.discount_percent > 0 ? `<div class="row"><span>الخصم (${order.discount_percent}%)</span><span>-${formatPrice(discountAmount)}</span></div>` : ''}
+        <div class="row"><span>المدفوع</span><span>${formatPrice(order.amount_paid)}</span></div>
+        ${order.due_amount > 0 ? `<div class="row"><span>المتبقي</span><span>${formatPrice(order.due_amount)}</span></div>` : ''}
+        ${order.change_due > 0 ? `<div class="row"><span>الباقي</span><span>${formatPrice(order.change_due)}</span></div>` : ''}
+        <div class="final"><span>الإجمالي</span><span>${formatPrice(order.total_amount)}</span></div>
       </div>
       <div class="footer">شكراً لتسوقكم معنا</div>
     </div></body></html>`
 
     const win = window.open('', '_blank')
-    if (win) { win.document.write(content); win.document.close(); win.print() }
+    if (win) {
+      win.document.write(content)
+      win.document.close()
+      setTimeout(() => {
+        try { win.focus(); win.print() } catch {}
+      }, 250)
+    }
   }
 
   const handleImageUpload = async (e) => {
@@ -338,28 +411,41 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
     <div className="flex flex-col lg:flex-row gap-5 h-full">
       {/* Products */}
       <div className="flex-1 min-w-0 flex flex-col">
+        {(pending > 0 || rejected > 0) && (
+          <div className="p-2 mb-3 rounded-xl text-center text-sm font-bold bg-amber-100 text-amber-900">
+            فواتير بانتظار الرفع: {pending}{rejected > 0 && ` | مرفوضة تحتاج مراجعة: ${rejected}`}
+          </div>
+        )}
         {/* Top action bar */}
         <div className="card card-pad mb-4">
-          <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
             <div>
               <h1 className="text-xl md:text-2xl font-black text-gray-900 dark:text-white">نقطة البيع</h1>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">مسح، بيع، إتمام — بدون تعقيد</p>
             </div>
-            <span className="badge badge-success">متصلة بنظام المخزون</span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <label className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
+                <span>حجم الوصل:</span>
+                <select defaultValue={localStorage.getItem('receipt_size') || 'a4'} onChange={(e) => localStorage.setItem('receipt_size', e.target.value)} className="border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-1 text-xs bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100">
+                  <option value="a4">A4</option><option value="80">حراري 80mm</option><option value="58">حراري 58mm</option>
+                </select>
+              </label>
+              <span className="badge badge-success">متصلة بنظام المخزون</span>
+            </div>
           </div>
 
           {/* Search (primary scan entry) */}
           <form onSubmit={handleSearch} className="flex gap-2">
-            <div className="relative flex-1">
+            <div className="relative flex-1 min-w-0">
               <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
               <input ref={searchInputRef} value={search} onChange={(e) => setSearch(e.target.value)}
                 placeholder="بحث بالاسم أو الباركود... (F2)" className="input pr-10" />
             </div>
-            <button type="submit" className="btn-primary btn-md">بحث</button>
+            <button type="submit" className="btn-primary btn-md shrink-0">بحث</button>
             <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} hidden />
-            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={imageProcessing} title="رفع صورة لاستخراج منتجات" className="btn-outline btn-md">
+            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={imageProcessing} title="رفع صورة لاستخراج منتجات" className="btn-outline btn-md shrink-0">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9zM15 13a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
               {imageProcessing ? 'جارٍ المعالجة...' : 'صورة'}
             </button>
@@ -369,7 +455,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
             <div className="flex gap-2">
               <input ref={manualBarcodeInputRef} value={manualBarcode} onChange={(e) => setManualBarcode(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && manualBarcode.trim()) { searchByBarcode(manualBarcode.trim()); setManualBarcode('') } }}
-                placeholder="الباركود يدوياً... (F3)" className="input" dir="ltr" />
+                placeholder="الباركود يدوياً... (F3)" className="input min-w-0" dir="ltr" />
               <button type="button" onClick={() => { if (manualBarcode.trim()) { searchByBarcode(manualBarcode.trim()); setManualBarcode('') } }}
                 className="btn-outline btn-md shrink-0">مسح</button>
             </div>
@@ -430,7 +516,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
                         : 'bg-white dark:bg-gray-700 border-gray-200 dark:border-gray-600 hover:border-accent-400 hover:shadow-md hover:-translate-y-px'}`}
                     >
                       <div className={`flex items-center justify-between gap-1 ${out ? 'text-gray-400' : 'text-accent-700 dark:text-accent-300'}`}>
-                        <span className="font-bold text-sm whitespace-nowrap">{getPrice(batch) > 0 ? getPrice(batch).toFixed(2) + ' $' : 'بلا سعر'}</span>
+                        <span className="font-bold text-sm whitespace-nowrap">{getPrice(batch) > 0 ? fmtIQD(getPrice(batch), safeUsdRate) : 'بلا سعر'}</span>
                         {!out && <span className="text-accent-400 dark:text-accent-500">＋</span>}
                       </div>
                       <div className="text-[11px] mt-1 flex items-center gap-1">
@@ -484,7 +570,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
               <div key={c.batch_id} className="flex items-center gap-2 p-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700">
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-semibold text-gray-900 dark:text-white truncate">{c.product_name}</div>
-                  <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">{unitPrice(c).toFixed(2)} $ × {c.qty} <span className="text-gray-400">= {(unitPrice(c) * c.qty).toFixed(2)}$</span></div>
+                  <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">{fmtIQD(unitPrice(c), safeUsdRate)} × {c.qty} <span className="text-gray-400">= {fmtIQD(unitPrice(c) * c.qty, safeUsdRate)}</span></div>
                   {c.units && c.units.length > 0 && (
                     <div className="mt-1 flex items-center gap-1">
                       <select
@@ -527,7 +613,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
 
           {/* Totals */}
           <div className="border-t border-gray-100 dark:border-gray-700 pt-3 space-y-1.5 text-sm">
-            <div className="flex justify-between text-gray-500 dark:text-gray-400"><span>المجموع</span><span>{subtotal.toFixed(2)}$</span></div>
+            <div className="flex justify-between text-gray-500 dark:text-gray-400"><span>المجموع</span><span>{fmtIQD(subtotal, safeUsdRate)}</span></div>
             {cartBonusTotal > 0 && (
               <div className="flex justify-between font-bold text-success-700 dark:text-success-300"><span>هدايا (مجاناً)</span><span>+ {cartBonusTotal} قطعة</span></div>
             )}
@@ -538,9 +624,8 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
             </div>
             <div className="flex justify-between items-baseline pt-1">
               <span className="font-bold text-gray-900 dark:text-white">الإجمالي</span>
-              <span className="text-2xl font-black text-accent-700 dark:text-accent-300">{total.toFixed(2)}$</span>
+              <span className="text-2xl font-black text-accent-700 dark:text-accent-300">{fmtIQD(total, safeUsdRate)}</span>
             </div>
-            <div className="flex justify-between text-xs text-gray-400"><span>بالدينار العراقي</span><span>{totalIQD.toLocaleString()} د.ع</span></div>
           </div>
 
           {/* Payment */}
@@ -559,7 +644,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
 
             {paymentMethod !== 'credit' && (
               <input type="number" value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)}
-                placeholder={`المبلغ المدفوع ($) ${paymentMethod === 'partial' ? '— سيُحسب المتبقي تلقائياً' : ''}`} className="input" />
+                placeholder={`المبلغ المدفوع (د.ع) ${paymentMethod === 'partial' ? '— سيُحسب المتبقي تلقائياً' : ''}`} className="input" />
             )}
 
             {/* Customer fields: only for Credit / Partial */}
@@ -577,12 +662,12 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
               </div>
             )}
 
-            {dueAmount > 0 && <div className="badge badge-danger w-full justify-center py-2">المتبقي: {dueAmount.toFixed(2)}$ / {(dueAmount * safeUsdRate).toLocaleString()} د.ع</div>}
-            {changeDue > 0 && <div className="badge badge-success w-full justify-center py-2">الباقي: {changeDue.toFixed(2)}$ / {(changeDue * safeUsdRate).toLocaleString()} د.ع</div>}
+            {dueAmount > 0 && <div className="badge badge-danger w-full justify-center py-2">المتبقي: {fmtIQD(dueAmount, safeUsdRate)}</div>}
+            {changeDue > 0 && <div className="badge badge-success w-full justify-center py-2">الباقي: {fmtIQD(changeDue, safeUsdRate)}</div>}
 
             <button onClick={submitOrder} disabled={loading || cart.length === 0}
               className="w-full btn-success btn-lg !py-4 text-base shadow-elevated">
-              {loading ? 'جارٍ إتمام البيع...' : `إتمام البيع — ${total.toFixed(2)}$`}
+              {loading ? 'جارٍ إتمام البيع...' : `إتمام البيع — ${fmtIQD(total, safeUsdRate)}`}
             </button>
           </div>
         </div>

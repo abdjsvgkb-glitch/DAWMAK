@@ -18,6 +18,10 @@ class Debt extends Model
         'status',
     ];
 
+    protected $casts = [
+        'amount' => 'float',
+    ];
+
     public function user()
     {
         return $this->belongsTo(User::class);

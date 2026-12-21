@@ -11,7 +11,7 @@ test('pharmacy A dashboard loads with quick actions', async ({ page }, testInfo)
   try {
     await loginViaUI(page, accounts.pharmacyA.email, accounts.pharmacyA.password)
     await page.waitForURL((u) => u.pathname === '/dashboard')
-    await expect(page.getByText('بيع سريع', { exact: true })).toBeVisible({ timeout: 25_000 })
+    await expect(page.getByText('بيع جديد', { exact: true })).toBeVisible({ timeout: 25_000 })
     await expect(page.getByText('طلب من مذخر', { exact: true })).toBeVisible()
     await expect(page.getByText('إضافة مخزون', { exact: true })).toBeVisible()
     const statusGT = await page.locator('text=/النظام يعمل بنجاح/').count()

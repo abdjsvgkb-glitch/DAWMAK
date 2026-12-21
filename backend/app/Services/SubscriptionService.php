@@ -51,20 +51,15 @@ class SubscriptionService
     /**
      * Extend an existing subscription by a given number of days, keeping plan.
      */
-    public function extend(Subscription $subscription, int $days, int $daysLimit = 0): Subscription
+    public function extend(Subscription $subscription, int $days): Subscription
     {
-        return DB::transaction(function () use ($subscription, $days, $daysLimit) {
+        return DB::transaction(function () use ($subscription, $days) {
             $plan = $subscription->plan;
             $base = today();
             if ($subscription->ends_at && $subscription->ends_at->gte(today())) {
                 $base = $subscription->ends_at->copy();
             }
-            $maxDays = $daysLimit > 0 ? $daysLimit : $days;
             $newEnd = $base->copy()->addDays(max(1, $days));
-
-            if ($maxDays > 0 && $newEnd->gt(today()->copy()->addDays($maxDays))) {
-                $newEnd = today()->copy()->addDays($maxDays);
-            }
 
             $subscription->update([
                 'status' => 'active',
@@ -92,11 +87,11 @@ class SubscriptionService
      * Change the plan of an existing subscription, rolling forward ends_at
      * from today (a fresh billing period for the new plan).
      */
-    public function changePlan(Subscription $subscription, Plan $newPlan): Subscription
+    public function changePlan(Subscription $subscription, Plan $newPlan, ?int $durationDays = null): Subscription
     {
-        return DB::transaction(function () use ($subscription, $newPlan) {
+        return DB::transaction(function () use ($subscription, $newPlan, $durationDays) {
             $oldPlan = $subscription->plan;
-            $duration = $newPlan->duration_days > 0 ? $newPlan->duration_days : 30;
+            $duration = $durationDays ?: ($newPlan->duration_days > 0 ? $newPlan->duration_days : 30);
             $startsAt = now()->startOfDay();
             $newEnd = $startsAt->copy()->addDays($duration);
 
@@ -236,7 +231,7 @@ class SubscriptionService
         if (!$user) {
             return null;
         }
-        return $user->subscriptions()->with('plan')->latest('id')->first();
+        return $user->subscriptionOwner()->subscriptions()->with('plan')->latest('id')->first();
     }
 
     /**

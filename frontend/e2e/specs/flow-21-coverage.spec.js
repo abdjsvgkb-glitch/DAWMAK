@@ -114,9 +114,9 @@ test('INC/B: paid Basic pharmacy (ai:false) refused on ai/chat but granted branc
 })
 
 // ---------------------------------------------------------------------------
-// 2. max_products enforcement vs every product-creation path
+// 2. max_products enforcement across product-creation paths
 // ---------------------------------------------------------------------------
-test('INC/C: quota enforced on POST /products but bypassed by import/execute & friends', async ({ request }) => {
+test('INC/C: product quota also blocks import/execute after the account reaches its limit', async ({ request }) => {
   const admin = accounts.admin
   const lim = accounts.limitPharmacy
 
@@ -158,7 +158,7 @@ test('INC/C: quota enforced on POST /products but bypassed by import/execute & f
   })
   const countAtQuota = productCount(lim.id)
 
-  // Bypass path: import/execute
+  // Import must honor the same product cap as the standard create endpoint.
   const csv = `name,price,quantity,barcode,expiry_date\nIMP A ${stamp},500,3,IMPBA${stamp},2027-12-31\nIMP B ${stamp},600,2,IMPBB${stamp},2027-12-31\n`
   const mapping = JSON.stringify({ name: 'name', price: 'price', quantity: 'quantity', barcode: 'barcode', expiry_date: 'expiry_date' })
   const imp = await multipartPost(request, lim.token, `${api}/import/execute`, {
@@ -211,8 +211,8 @@ test('INC/C: quota enforced on POST /products but bypassed by import/execute & f
 
   expect(quota.status).toBe(403)
   expect(quota.data?.error).toBe('plan_limit_reached')
-  expect(imp.status()).toBe(200)
-  expect(countAfterImport).toBeGreaterThan(countAtQuota)
+  expect(imp.status()).toBe(403)
+  expect(countAfterImport).toBe(countAtQuota)
   expect(quota2.status).toBe(403)
 
   // restore previous plan for the limit user
@@ -232,7 +232,8 @@ test('INC/D: updateOrder/returnOrder reject foreign tenants; owner still works',
   const created = await apiRequest(request, 'POST', `${api}/orders`, {
     token: phA.token,
     body: {
-      items: [{ product_id: 79, quantity: 1, price: 100 }],
+      items: [{ product_id: accounts.productDS.id, listing_id: accounts.productDS.marketplaceListingId, quantity: 1 }],
+      drug_store_id: ds.id,
       supplier_id: ds.id,
       payment_method: 'cash',
       customer_name: `QA ${stamp}`,
@@ -287,13 +288,15 @@ test('INC/E: payment sandbox success endpoints reachable without payment; replay
   const payToken = reg.data.token
   const payerId = reg.data.user.id
 
-  const plan10 = oneQ("SELECT id FROM plans WHERE id = 10")
-  expect(plan10).not.toBeNull()
+  // Resolve an active plan from this isolated test DB instead of assuming a
+  // fixed seed id (plan IDs vary when the suite is rerun against the same DB).
+  const paymentPlan = oneQ("SELECT id FROM plans WHERE slug = 'smart' AND is_active = 1 LIMIT 1")
+  expect(paymentPlan).not.toBeNull()
 
   const ch1 = await apiRequest(request, 'POST', `${api}/payment/checkout`, {
-    token: payToken, body: { plan_id: 10, billing: 'monthly' },
+    token: payToken, body: { plan_id: paymentPlan.id, billing: 'monthly' },
   })
-  expect(ch1.status).toBe(201)
+  expect(ch1.status, `checkout failed: ${JSON.stringify(ch1.data)}`).toBe(201)
   const p1 = paymentRow(ch1.data.payment.id)
 
   // (a) direct success — no auth, no payment performed
@@ -310,7 +313,7 @@ test('INC/E: payment sandbox success endpoints reachable without payment; replay
 
   // (c) replay same transaction twice on a fresh payment
   const ch2 = await apiRequest(request, 'POST', `${api}/payment/checkout`, {
-    token: payToken, body: { plan_id: 10, billing: 'monthly' },
+    token: payToken, body: { plan_id: paymentPlan.id, billing: 'monthly' },
   })
   const p2 = paymentRow(ch2.data.payment.id)
   const cb1 = await request.post(`${api}/payment/callback/${p2.id}`, { data: { transaction_id: p2.transaction_id } })
@@ -427,7 +430,7 @@ test('INC/F: impersonation guarded by role; impersonation token cannot reach sup
 
   expect(suppAdmins.status).toBe(403)
   expect(suppImpersonate.status).toBe(403)
-  expect(suppAudit.status).toBe(200)
+  expect(suppAudit.status).toBe(403)
   expect(adminImp.status).toBe(200)
   expect(impToken).toBeTruthy()
   expect(impSuperOnly.status).toBe(403)
@@ -447,8 +450,10 @@ test('INC/G: subscription UI price matches payments row and layout at 375/768/14
   expect(reg.status).toBe(201)
   const upayToken = reg.data.token
 
+  const smartPlan = oneQ("SELECT id, name, monthly_price FROM plans WHERE slug = 'smart' AND is_active = 1 LIMIT 1")
+  expect(smartPlan).not.toBeNull()
   const ch = await apiRequest(page.request, 'POST', `${api}/payment/checkout`, {
-    token: upayToken, body: { plan_id: 10, billing: 'monthly' },
+    token: upayToken, body: { plan_id: smartPlan.id, billing: 'monthly' },
   })
   expect(ch.status).toBe(201)
   const amount = paymentRow(ch.data.payment.id).amount
@@ -460,16 +465,16 @@ test('INC/G: subscription UI price matches payments row and layout at 375/768/14
   const rowAfter = paymentRow(ch.data.payment.id)
   const rateRow = oneQ("SELECT value FROM settings WHERE `key` = ?1", 'usd_to_iqd_rate')
   const rate = Number(rateRow?.value ?? 1500)
-  const plan10usd = oneQ('SELECT monthly_price FROM plans WHERE id = 10').monthly_price
-  const expectedIqd = Math.round(Number(plan10usd) * rate)
+  const planMonthlyUsd = smartPlan.monthly_price
+  const expectedIqd = Math.round(Number(planMonthlyUsd) * rate)
 
   await loginViaUI(page, email, password)
   await page.goto('/subscription')
   await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {})
-  await page.waitForSelector('text=باقة ابلص', { timeout: 15_000 })
+  await page.getByRole('heading', { name: smartPlan.name, exact: true }).waitFor({ timeout: 15_000 })
 
   // find the monthly price inside the plan-10 card and normalize commas
-  const card = page.locator('div.rounded-3xl', { hasText: 'باقة ابلص' }).first()
+  const card = page.locator('div.rounded-3xl', { has: page.getByRole('heading', { name: smartPlan.name, exact: true }) }).first()
   const priceText = (await card.innerText()).match(/\d[\d,]*/)?.[0]
   const uiPrice = Number(priceText.replace(/,/g, ''))
 
@@ -477,15 +482,21 @@ test('INC/G: subscription UI price matches payments row and layout at 375/768/14
     await page.setViewportSize({ width, height: 850 })
     await page.goto('/subscription')
     await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {})
-    await page.waitForSelector('text=باقة ابلص', { timeout: 15_000 }).catch(() => {})
-    await page.screenshot({ path: path.join(shots, `flow21-ui-${width}-${stamp}.png`), fullPage: true })
+    await page.getByRole('heading', { name: smartPlan.name, exact: true }).waitFor({ timeout: 15_000 }).catch(() => {})
+    const dimensions = await page.evaluate(() => ({
+      viewport: window.innerWidth,
+      document: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth,
+    }))
+    expect(Math.max(dimensions.document, dimensions.body)).toBeLessThanOrEqual(dimensions.viewport + 1)
+    await page.screenshot({ path: path.join(shots, `flow21-ui-${dimensions.viewport}-${stamp}.png`), fullPage: true })
   }
 
   record('flow-21-ui-price.jsonl', {
     stamp, paymentId: ch.data.payment.id,
     paymentsAmount: rowAfter.amount,
     paymentStatus: rowAfter.status,
-    plan10Usd: plan10usd,
+    planMonthlyUsd,
     usdRate: rate,
     expectedIqd,
     uiDisplayed: uiPrice,

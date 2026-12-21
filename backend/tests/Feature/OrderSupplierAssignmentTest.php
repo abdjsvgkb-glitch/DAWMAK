@@ -64,12 +64,15 @@ class OrderSupplierAssignmentTest extends TestCase
             'quantity' => 10,
             'expiry_date' => now()->addMonth()->toDateString(),
         ]);
+        $listing = \App\Models\MarketplaceListing::create(['makhkhir_id' => $product->user_id, 'product_id' => $product->id,
+            'marketplace_price' => 10, 'quantity_for_sale' => 10]);
+
 
         $this->actingAs($pharmacy, 'sanctum');
 
         $response = $this->postJson('/api/orders', [
             'items' => [
-                ['product_id' => $product->id, 'quantity' => 2, 'price' => 10],
+                ['product_id' => $product->id, 'listing_id' => $listing->id, 'quantity' => 2, 'price' => 10],
             ],
             'drug_store_id' => $supplier->id,
             'payment_method' => 'cash',

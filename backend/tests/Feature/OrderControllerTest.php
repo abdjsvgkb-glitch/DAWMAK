@@ -62,7 +62,7 @@ class OrderControllerTest extends TestCase
         ]);
 
         $product = Product::create([
-            'user_id' => $pharmacy->id,
+            'user_id' => $supplier->id,
             'name' => 'Test Product',
             'scientific_name' => 'Test Product Scientific',
             'price' => 10,
@@ -78,6 +78,9 @@ class OrderControllerTest extends TestCase
             'quantity' => 10,
             'expiry_date' => now()->addMonth()->toDateString(),
         ]);
+        $listing = \App\Models\MarketplaceListing::create(['makhkhir_id' => $product->user_id, 'product_id' => $product->id,
+            'marketplace_price' => 10, 'quantity_for_sale' => 10]);
+
 
         Auth::login($pharmacy);
 
@@ -85,6 +88,7 @@ class OrderControllerTest extends TestCase
             'supplier_id' => $supplier->id,
             'items' => [[
                 'product_id' => $product->id,
+                'listing_id' => $listing->id,
                 'quantity' => 1,
                 'price' => 10,
             ]],

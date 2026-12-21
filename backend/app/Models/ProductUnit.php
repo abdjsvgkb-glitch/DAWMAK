@@ -13,6 +13,11 @@ class ProductUnit extends Model
         'is_default',
     ];
 
+    protected $casts = [
+        'multiplier' => 'float',
+        'is_default' => 'boolean',
+    ];
+
     public function product()
     {
         return $this->belongsTo(Product::class);

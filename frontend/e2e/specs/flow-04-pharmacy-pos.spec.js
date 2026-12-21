@@ -4,6 +4,7 @@ import { loginViaUI } from '../helpers/auth.js'
 import { loadAccounts } from '../helpers/accounts.js'
 
 const { accounts, stamp } = loadAccounts()
+const API = process.env.PW_API_URL || 'http://127.0.0.1:8000'
 
 // Flow 4 — Pharmacy POS: search, add to cart, cash checkout.
 test('pharmacy POS: search product, complete a cash sale', async ({ page }, testInfo) => {
@@ -38,7 +39,7 @@ test('pharmacy POS: search product, complete a cash sale', async ({ page }, test
     audit.saleCompleted = true
 
     // read back the order from the API to prove persistence
-    const res = await page.request.get('http://127.0.0.1:8000/api/orders', {
+    const res = await page.request.get(`${API}/api/orders`, {
       headers: { Authorization: `Bearer ${accounts.pharmacyA.token}` },
     })
     const orders = await res.json()

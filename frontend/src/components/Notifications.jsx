@@ -5,14 +5,16 @@ import { useNavigate } from 'react-router-dom'
 function Notifications() {
   const [notifications, setNotifications] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [filter, setFilter] = useState('all')
   const navigate = useNavigate()
 
   const fetchNotifications = async () => {
     try {
       const res = await axios.get('/notifications')
-      setNotifications(res.data)
+      setNotifications(Array.isArray(res.data) ? res.data : [])
     } catch (err) {
-      console.error(err)
+      setError(err.response?.data?.message || 'تعذر تحميل الإشعارات. حاول تحديث الصفحة.')
     } finally {
       setLoading(false)
     }
@@ -28,14 +30,16 @@ function Notifications() {
       setNotifications(prev =>
         prev.map(n => n.id === id ? { ...n, is_read: true } : n)
       )
+      return true
     } catch (err) {
-      console.error(err)
+      setError('تعذر تحديث حالة الإشعار.')
+      return false
     }
   }
 
   const handleClick = (notification) => {
     if (!notification.is_read) {
-      handleMarkRead(notification.id)
+      void handleMarkRead(notification.id)
     }
     if (notification.link) {
       navigate(notification.link)
@@ -49,7 +53,7 @@ function Notifications() {
         prev.map(n => ({ ...n, is_read: true }))
       )
     } catch (err) {
-      console.error(err)
+      setError('تعذر تحديد الإشعارات كمقروءة.')
     }
   }
 
@@ -58,7 +62,7 @@ function Notifications() {
       await axios.delete(`/notifications/${id}`)
       setNotifications(prev => prev.filter(n => n.id !== id))
     } catch (err) {
-      console.error(err)
+      setError('تعذر حذف الإشعار.')
     }
   }
 
@@ -79,19 +83,19 @@ function Notifications() {
     error: 'M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z',
   }
 
-  const typeGradients = {
-    order_created: 'from-yellow-500 to-amber-600',
-    order_approved: 'from-violet-500 to-purple-600',
-    order_assigned: 'from-blue-500 to-indigo-600',
-    order_accepted: 'from-green-500 to-emerald-600',
-    order_completed: 'from-green-600 to-teal-600',
-    debt_created: 'from-red-500 to-rose-600',
-    debt_paid: 'from-green-500 to-emerald-600',
-    low_stock: 'from-orange-500 to-red-600',
-    info: 'from-blue-500 to-blue-600',
-    warning: 'from-yellow-500 to-amber-600',
-    success: 'from-green-500 to-green-600',
-    error: 'from-red-500 to-red-600',
+  const typeColors = {
+    order_created: 'bg-accent-50 text-accent-700 dark:bg-accent-900/40 dark:text-accent-200',
+    order_approved: 'bg-success-50 text-success-700 dark:bg-success-900/40 dark:text-success-200',
+    order_assigned: 'bg-sky-50 text-sky-700 dark:bg-sky-900/40 dark:text-sky-200',
+    order_accepted: 'bg-success-50 text-success-700 dark:bg-success-900/40 dark:text-success-200',
+    order_completed: 'bg-success-50 text-success-700 dark:bg-success-900/40 dark:text-success-200',
+    debt_created: 'bg-red-50 text-red-700 dark:bg-red-900/40 dark:text-red-200',
+    debt_paid: 'bg-success-50 text-success-700 dark:bg-success-900/40 dark:text-success-200',
+    low_stock: 'bg-amber-50 text-amber-700 dark:bg-amber-900/40 dark:text-amber-200',
+    info: 'bg-accent-50 text-accent-700 dark:bg-accent-900/40 dark:text-accent-200',
+    warning: 'bg-amber-50 text-amber-700 dark:bg-amber-900/40 dark:text-amber-200',
+    success: 'bg-success-50 text-success-700 dark:bg-success-900/40 dark:text-success-200',
+    error: 'bg-red-50 text-red-700 dark:bg-red-900/40 dark:text-red-200',
   }
 
   const formatTime = (dateStr) => {
@@ -111,7 +115,7 @@ function Notifications() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
+      <div className="flex items-center justify-center min-h-40">
         <div className="text-center">
           <div className="w-16 h-16 border-4 border-accent-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
           <span className="text-gray-500 dark:text-gray-400 font-semibold">جارٍ تحميل الإشعارات...</span>
@@ -121,10 +125,10 @@ function Notifications() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <h1 className="text-3xl font-extrabold text-gray-900 dark:text-gray-100">الإشعارات</h1>
+          <h1 className="text-2xl font-extrabold text-gray-900 dark:text-gray-100">الإشعارات</h1>
           {unreadCount > 0 && (
             <span className="badge badge-danger">
               {unreadCount} غير مقروء
@@ -144,7 +148,12 @@ function Notifications() {
         )}
       </div>
 
-      {notifications.length === 0 ? (
+      <div className="flex flex-wrap gap-2" role="group" aria-label="تصفية الإشعارات">
+        {[['all', 'الكل'], ['unread', 'غير المقروء']].map(([key, label]) => <button key={key} type="button" onClick={() => setFilter(key)} className={`badge ${filter === key ? 'badge-accent' : 'badge-neutral'}`}>{label}</button>)}
+      </div>
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
+
+      {(filter === 'unread' ? notifications.filter((n) => !n.is_read) : notifications).length === 0 ? (
         <div className="card card-pad py-12 md:py-16 text-center">
           <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-accent-50 dark:bg-accent-900/40 flex items-center justify-center">
             <svg className="w-10 h-10 text-accent-600 dark:text-accent-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -152,20 +161,20 @@ function Notifications() {
             </svg>
           </div>
           <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100 mb-2">لا توجد إشعارات</h3>
-          <p className="text-sm md:text-base text-gray-500 dark:text-gray-400">سوف تظهر هنا جميع الإشعارات والتنبيهات الهامة</p>
+          <p className="text-sm md:text-base text-gray-500 dark:text-gray-400">{filter === 'unread' ? 'ما عندك إشعارات غير مقروءة.' : 'راح تظهر هنا تحديثات حسابك وطلباتك.'}</p>
         </div>
       ) : (
         <div className="space-y-3">
-          {notifications.map((notification) => {
+          {(filter === 'unread' ? notifications.filter((n) => !n.is_read) : notifications).map((notification) => {
             const isUnread = !notification.read_at
             const iconPath = typeIcons[notification.type] || typeIcons.info
-            const gradient = typeGradients[notification.type] || typeGradients.info
+            const color = typeColors[notification.type] || typeColors.info
 
             return (
               <div
                 key={notification.id}
                 onClick={() => handleClick(notification)}
-                className={`card p-4 md:p-5 cursor-pointer transition-all hover:shadow-soft hover:border-gray-300 dark:hover:border-gray-600 relative ${
+                className={`card p-3 sm:p-4 cursor-pointer transition-colors hover:border-gray-300 dark:hover:border-gray-600 relative ${
                   isUnread
                     ? 'border-r-4 border-r-accent-600'
                     : 'opacity-70'
@@ -174,15 +183,15 @@ function Notifications() {
                 {isUnread && (
                   <span className="absolute top-4 left-4 w-2.5 h-2.5 rounded-full bg-accent-600" aria-hidden="true" />
                 )}
-                <div className="flex items-start gap-4">
-                  <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${gradient} flex items-center justify-center flex-shrink-0`}>
-                    <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="flex items-start gap-3">
+                  <div className={`w-10 h-10 rounded-xl ${color} flex items-center justify-center flex-shrink-0`}>
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={iconPath} />
                     </svg>
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <h3 className={`text-lg font-bold truncate ${isUnread ? 'text-gray-900 dark:text-gray-100' : 'text-gray-600 dark:text-gray-400'}`}>
+                      <h3 className={`text-base font-bold ${isUnread ? 'text-gray-900 dark:text-gray-100' : 'text-gray-600 dark:text-gray-400'}`}>
                         {notification.title}
                       </h3>
                       <span className="text-xs text-gray-400 dark:text-gray-500 font-semibold whitespace-nowrap">

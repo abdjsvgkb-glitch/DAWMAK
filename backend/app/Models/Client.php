@@ -20,6 +20,12 @@ class Client extends Model
         'tier',
     ];
 
+    protected $casts = [
+        'balance_due' => 'float',
+        'credit_limit' => 'float',
+        'current_debt' => 'float',
+    ];
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

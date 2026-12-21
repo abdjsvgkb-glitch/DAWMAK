@@ -18,11 +18,13 @@ class InventoryBatch extends Model
         'batch_number',
         'barcode',
         'quantity',
+        'cost_price',
         'expiry_date',
     ];
 
     protected $casts = [
         'expiry_date' => 'date:Y-m-d',
+        'cost_price' => 'float',
     ];
 
     protected $appends = ['expiry_status'];

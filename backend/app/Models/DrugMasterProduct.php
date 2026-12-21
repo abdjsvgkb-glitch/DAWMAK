@@ -27,7 +27,7 @@ class DrugMasterProduct extends Model
 
     protected $casts = [
         'traits' => 'array',
-        'reference_price' => 'decimal:2',
+        'reference_price' => 'float',
         'is_active' => 'boolean',
     ];
 

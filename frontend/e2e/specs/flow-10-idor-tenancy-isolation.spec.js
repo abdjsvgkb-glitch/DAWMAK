@@ -22,14 +22,11 @@ test('tenant read isolation: pharmacyA orders are invisible to pharmacyB', async
   const phA = accounts.pharmacyA
   const phB = accounts.pharmacyB
 
-  const product = await probe(request, phA.token, 'GET', `/products/by-barcode/${accounts.productA.barcode}`)
-  expect(product.status).toBe(200)
-
   const order = await probe(request, phA.token, 'POST', '/orders', {
     customer_name: `IDOR Cust ${testInfo.testId}`,
     customer_phone: '07700002222',
     supplier_id: accounts.drugStore.id,
-    items: [{ product_id: product.data.id, quantity: 1 }],
+    items: [{ product_id: accounts.productDS.id, listing_id: __cfg.seeded.marketplaceListings[0].id, quantity: 1 }],
     payment_method: 'cash',
   })
   expect(order.status).toBe(201)
@@ -55,10 +52,12 @@ test('cross-tenant mutations: product guarded, order mutation status recorded', 
   const product = await probe(request, phA.token, 'GET', `/products/by-barcode/${accounts.productA.barcode}`)
   const order = await probe(request, phA.token, 'POST', '/orders', {
     customer_name: `IDOR Mut ${testInfo.testId}`,
+    customer_phone: '07700002222',
     supplier_id: accounts.drugStore.id,
-    items: [{ product_id: product.data.id, quantity: 1 }],
+    items: [{ product_id: accounts.productDS.id, listing_id: __cfg.seeded.marketplaceListings[0].id, quantity: 1 }],
     payment_method: 'cash',
   })
+  expect(order.status).toBe(201)
   const orderId = order.data?.id ?? order.data?.order?.id
   const upd = await probe(request, phB.token, 'PUT', `/orders/${orderId}`, { customer_name: 'HACKED' })
   const ret = await probe(request, phB.token, 'POST', `/orders/${orderId}/return`, { reason: 'hack' })
