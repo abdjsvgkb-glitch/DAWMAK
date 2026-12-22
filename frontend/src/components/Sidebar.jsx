@@ -132,13 +132,28 @@ const Sidebar = ({ user, isOpen, setIsOpen, onLogout }) => {
   const hasNotifications = NOTIF_ROLES.includes(role)
   const groups = NAV[role] || []
   const allLinks = groups.flatMap((g) => g.items)
+  const quickPathOrder = {
+    admin: ['/admin/dashboard', '/admin/plans', '/admin/users'],
+    drug_store: ['/dashboard', '/inventory', '/supplier/orders', '/pos'],
+    pharmacy: ['/dashboard', '/pharmacy/pos', '/pharmacy/inventory', '/orders'],
+    store: ['/marketplace', '/orders'],
+    supplier: ['/supplier/orders'],
+    worker: ['/worker/tasks'],
+    cashier: ['/pos'],
+    captain: ['/captain'],
+  }
+  const quickPaths = quickPathOrder[role] || groups[0]?.items.map(([, path]) => path) || []
+  const quickLinks = quickPaths.map((path) => allLinks.find((item) => item[1] === path)).filter(Boolean)
+  const otherGroups = groups.map((group) => ({
+    ...group,
+    items: group.items.filter(([, path]) => !quickLinks.some((item) => item[1] === path)),
+  })).filter((group) => group.items.length > 0)
   useEffect(() => {
     const initial = {}
-    groups.forEach((g) => {
+    otherGroups.forEach((g) => {
       const hasActive = g.items.some(([, path]) => isActive(path))
       initial[g.title] = hasActive
     })
-    if (groups.length && !Object.values(initial).some(Boolean)) initial[groups[0].title] = true
     setOpenGroups(initial)
   }, [role, location.pathname])
 
@@ -179,7 +194,7 @@ const Sidebar = ({ user, isOpen, setIsOpen, onLogout }) => {
 
         {/* Brand (top) */}
         <div className="flex items-center gap-3 px-5 pt-5 pb-4 border-b border-slate-100 dark:border-slate-800">
-          <img src="/logo.png" alt={BRAND.name} className="w-11 h-11 rounded-xl object-cover shrink-0 ring-1 ring-slate-200 dark:ring-slate-700 bg-white" />
+          <img src="/dawmak-mark.svg" alt={BRAND.name} className="w-11 h-11 rounded-xl object-contain shrink-0 ring-1 ring-slate-200 dark:ring-slate-700 bg-white p-1.5" />
           <div className="flex-1 min-w-0">
             <span className="block font-bold text-slate-900 dark:text-slate-100 text-[17px] leading-tight" dir="ltr">{BRAND.name}</span>
             <span className="block text-[12px] text-slate-500 dark:text-slate-400 font-medium mt-1 truncate">{roleLabel}</span>
@@ -199,8 +214,19 @@ const Sidebar = ({ user, isOpen, setIsOpen, onLogout }) => {
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 py-3 px-3 space-y-3 overflow-y-auto">
-          {groups.map((group) => {
+        <nav className="flex-1 py-4 px-3 space-y-5 overflow-y-auto">
+          {quickLinks.length > 0 && (
+            <section aria-label="اختصارات يومية">
+              <p className="px-3 pb-2 text-[11px] font-bold tracking-wide text-slate-400 dark:text-slate-500">ابدأ من هنا</p>
+              <div className="space-y-1">
+                {quickLinks.map(([label, path, icon]) => (
+                  <NavItem key={path} label={label} path={path} icon={icon} active={isActive(path)} primary={true} onNavigate={() => setIsOpen(false)} />
+                ))}
+              </div>
+            </section>
+          )}
+          {otherGroups.length > 0 && <p className="px-3 -mb-3 text-[11px] font-bold tracking-wide text-slate-400 dark:text-slate-500">باقي الأقسام</p>}
+          {otherGroups.map((group) => {
             const active = !!openGroups[group.title]
             return (
               <div key={group.title}>
@@ -223,7 +249,7 @@ const Sidebar = ({ user, isOpen, setIsOpen, onLogout }) => {
                 <div className={`grid transition-all duration-200 ${active ? 'grid-rows-[1fr] opacity-100 mt-1' : 'grid-rows-[0fr] opacity-0'} overflow-hidden`}>
                   <div className="min-h-0 space-y-0.5">
                     {group.items.map(([label, path, icon]) => (
-                      <NavItem key={path} label={label} path={path} icon={icon} active={isActive(path)} primary={allLinks.length > 0 && allLinks[0][1] === path} onNavigate={() => setIsOpen(false)} />
+                      <NavItem key={path} label={label} path={path} icon={icon} active={isActive(path)} onNavigate={() => setIsOpen(false)} />
                     ))}
                   </div>
                 </div>

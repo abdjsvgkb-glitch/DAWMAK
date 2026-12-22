@@ -154,7 +154,7 @@ function StorePromo({ user, onUpgraded }) {
   return (
     <div className="max-w-4xl mx-auto space-y-8 py-8">
       <div className="text-center">
-        <img src="/logo.png" alt="DAWMAK" className="w-24 h-24 rounded-3xl object-cover mx-auto mb-6 shadow-2xl ring-1 ring-accent-200" />
+        <img src="/dawmak-mark.svg" alt="DAWMAK" className="w-24 h-24 rounded-3xl object-contain bg-white p-3 mx-auto mb-6 shadow-2xl ring-1 ring-accent-200" />
         <h1 className="text-4xl font-black text-gray-900 mb-2" dir="ltr">DAWMAK</h1>
         <p className="text-xl text-gray-500 font-semibold">ترقية إلى حساب صيدلية</p>
       </div>

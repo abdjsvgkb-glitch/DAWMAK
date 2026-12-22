@@ -177,20 +177,29 @@ class AuthController extends Controller
         $request->validate([
             'store_name' => 'nullable|string|max:255',
             'business_address' => 'nullable|string|max:255',
+            'default_profit_markup' => 'sometimes|numeric|min:0|max:500',
             'phone' => ['nullable', 'string', 'regex:/^07[0-9]{9}$/', 'unique:users,phone,' . $user->id],
             'store_color' => 'nullable|string|max:7',
             'min_order_amount' => 'nullable|numeric|min:0',
             'store_banner_url' => 'nullable|string|max:255',
         ]);
 
-        $user->update($request->only([
+        if ($request->has('default_profit_markup') && ($user->role !== 'pharmacy' || $user->parent_id !== null)) {
+            return response()->json(['message' => 'إعداد نسبة الربح متاح لمدير حساب الصيدلية فقط.'], 403);
+        }
+
+        $fields = $request->only([
             'store_name',
             'business_address',
             'phone',
             'store_color',
             'min_order_amount',
             'store_banner_url',
-        ]));
+        ]);
+        if ($request->has('default_profit_markup')) {
+            $fields['default_profit_markup'] = $request->input('default_profit_markup');
+        }
+        $user->update($fields);
 
         return response()->json($user);
     }

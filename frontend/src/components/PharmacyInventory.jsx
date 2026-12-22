@@ -2,6 +2,7 @@ import PharmacyAlerts from './PharmacyAlerts'
 import ProfitLookup from './ProfitLookup'
 import { useState, useEffect, useRef } from 'react'
 import api from '../axios.js'
+import { Link } from 'react-router-dom'
 
 const TABS = [
   { id: 'all', label: 'الكل' },
@@ -27,6 +28,21 @@ export default function PharmacyInventory() {
   const [searchResults, setSearchResults] = useState([])
   const [selectedProduct, setSelectedProduct] = useState(null)
   const [addForm, setAddForm] = useState({ quantity: 1, batch_number: '', expiry_date: '', cost_price: '', retail_price: '', minimum_stock_threshold: 10 })
+  const [defaultProfitPercent, setDefaultProfitPercent] = useState(() => {
+    const value = Number(localStorage.getItem('pharmacy_profit_markup'))
+    return Number.isFinite(value) && value >= 0 && value <= 500 ? value : 20
+  })
+  const [retailPriceEdited, setRetailPriceEdited] = useState(false)
+
+  useEffect(() => {
+    api.get('/user/profile').then(({ data }) => {
+      const value = Number(data?.user?.default_profit_markup)
+      if (Number.isFinite(value) && value >= 0 && value <= 500) {
+        setDefaultProfitPercent(value)
+        localStorage.setItem('pharmacy_profit_markup', String(value))
+      }
+    }).catch(() => {})
+  }, [])
   const [adding, setAdding] = useState(false)
 
   const [imageFile, setImageFile] = useState(null)
@@ -129,8 +145,9 @@ export default function PharmacyInventory() {
     setAddForm((prev) => ({
       ...prev,
       cost_price: product.price || '',
-      retail_price: product.price ? (product.price * 1.2).toFixed(2) : '',
+      retail_price: product.price ? (Number(product.price) * (1 + defaultProfitPercent / 100)).toFixed(2) : '',
     }))
+    setRetailPriceEdited(false)
   }
 
   const addToInventory = async () => {
@@ -151,6 +168,7 @@ export default function PharmacyInventory() {
       setSelectedProduct(null)
       setProductSearch('')
       setAddForm({ quantity: 1, batch_number: '', expiry_date: '', cost_price: '', retail_price: '', minimum_stock_threshold: 10 })
+      setRetailPriceEdited(false)
       fetchItems(); fetchStats()
     } catch (err) {
       setMessage(`❌ ${err.response?.data?.message || 'فشل الإضافة.'}`)
@@ -286,7 +304,8 @@ export default function PharmacyInventory() {
             ? 'bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300'
             : 'bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
         }`}>
-          {message}
+          <span className="flex-1">{message}</span>
+          {message.startsWith('✅ تم إضافة ') && <Link to="/pharmacy/pos" className="btn-primary btn-sm">بيع الآن</Link>}
         </div>
       )}
 
@@ -624,13 +643,14 @@ export default function PharmacyInventory() {
                   <input type="date" value={addForm.expiry_date} onChange={(e) => setAddForm({ ...addForm, expiry_date: e.target.value })} className="input" />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5">سعر التكلفة ($)</label>
-                  <input type="number" step="0.01" value={addForm.cost_price} onChange={(e) => setAddForm({ ...addForm, cost_price: e.target.value })} className="input" />
+                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5">سعر الشراء (د.ع)</label>
+                  <input type="number" min="0" step="1" value={addForm.cost_price} onChange={(e) => setAddForm((prev) => ({ ...prev, cost_price: e.target.value, retail_price: retailPriceEdited ? prev.retail_price : (Number(e.target.value) > 0 ? (Number(e.target.value) * (1 + defaultProfitPercent / 100)).toFixed(0) : '') }))} className="input" />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5">سعر البيع ($)</label>
-                  <input type="number" step="0.01" value={addForm.retail_price} onChange={(e) => setAddForm({ ...addForm, retail_price: e.target.value })} className="input" />
+                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5">سعر البيع (د.ع)</label>
+                  <input type="number" min="0" step="1" value={addForm.retail_price} onChange={(e) => { setRetailPriceEdited(true); setAddForm({ ...addForm, retail_price: e.target.value }) }} className="input" />
                 </div>
+                <p className="col-span-2 text-xs text-gray-500 dark:text-gray-400">اقتراح تلقائي بزيادة {defaultProfitPercent}% على سعر الشراء. تقدر تعدّل سعر البيع قبل الإضافة.</p>
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5">الحد الأدنى</label>
                   <input type="number" min="0" value={addForm.minimum_stock_threshold} onChange={(e) => setAddForm({ ...addForm, minimum_stock_threshold: e.target.value })} className="input" />

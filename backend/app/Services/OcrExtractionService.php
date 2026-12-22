@@ -20,7 +20,7 @@ class OcrExtractionService
         Log::info('OCR extraction completed', [
             'engine' => $this->lastEngine,
             'text_length' => mb_strlen($text),
-            'terms' => $terms,
+            'matched_terms_count' => count($terms),
         ]);
 
         if (empty($terms)) {
@@ -162,7 +162,7 @@ class OcrExtractionService
                     'Content-Type' => 'application/json',
                     'x-goog-api-key' => $apiKey,
                 ])
-                ->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent", [
+                ->post('https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode((string) config('services.gemini.model', 'gemini-3.6-flash')) . ':generateContent', [
                     'contents' => [[
                         'role' => 'user',
                         'parts' => [

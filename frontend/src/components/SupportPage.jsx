@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../axios.js'
+import { SUPPORT } from '../branding.js'
 
 export default function SupportPage() {
   const [items, setItems] = useState([])
@@ -50,10 +51,24 @@ export default function SupportPage() {
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">أرسل المشكلة وتابع رد فريق الدعم من نفس الصفحة.</p>
       </header>
 
+      <section className="card card-pad flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4" aria-labelledby="support-contact-title">
+        <div>
+          <h2 id="support-contact-title" className="font-bold text-gray-900 dark:text-white">تحتاج مساعدة مباشرة؟</h2>
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400" dir="ltr">{SUPPORT.phone}</p>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">راسلنا على واتساب أو اتصل بنا. لا ترسل كلمة مرور أو معلومات بطاقة.</p>
+        </div>
+        <div className="flex gap-2">
+          <a href={SUPPORT.whatsappUrl} target="_blank" rel="noreferrer" className="btn-primary btn-md">واتساب</a>
+          <a href={SUPPORT.callUrl} className="btn-outline btn-md">اتصال</a>
+        </div>
+      </section>
+
       <form onSubmit={submit} className="card card-pad space-y-3">
         <h2 className="font-bold text-gray-900 dark:text-white">طلب دعم جديد</h2>
-        <input className="input" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="عنوان مختصر للمشكلة" maxLength={255} required />
-        <textarea className="input min-h-32 resize-y" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="اشرح شنو صار والخطوات اللي سويتها…" maxLength={5000} required />
+        <label className="sr-only" htmlFor="support-subject">عنوان المشكلة</label>
+        <input id="support-subject" className="input" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="عنوان مختصر للمشكلة" maxLength={255} required />
+        <label className="sr-only" htmlFor="support-message">تفاصيل المشكلة</label>
+        <textarea id="support-message" className="input min-h-32 resize-y" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="اشرح شنو صار والخطوات اللي سويتها…" maxLength={5000} required />
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
         {notice && <p role="status" className="rounded-lg bg-success-50 px-3 py-2 text-sm text-success-800 dark:bg-success-900/30 dark:text-success-200">{notice}</p>}
         <div className="flex items-center justify-between gap-3">

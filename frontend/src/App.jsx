@@ -145,7 +145,7 @@ function App() {
     // calls in components). darkMode / app_version are device preferences.
     ;[
       'user', 'token',
-      'pharmacy_name', 'pharmacy_address', 'pharmacy_phone',
+      'pharmacy_name', 'pharmacy_address', 'pharmacy_phone', 'pharmacy_profit_markup',
       'dawmak_store_name', 'dawmak_store_address', 'dawmak_store_phone',
       'marketplace_phone', 'marketplace_location',
       'dawmak_impersonating', 'dawmak_impersonating_id', 'dawmak_impersonating_name', 'dawmak_impersonating_original',

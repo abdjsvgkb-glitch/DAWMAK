@@ -3,11 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class AdminControllerTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_get_suppliers_returns_accounts_stored_with_arabic_supplier_role(): void
     {
         $admin = User::create([

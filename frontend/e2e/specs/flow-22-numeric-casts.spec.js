@@ -141,7 +141,7 @@ test('pharmacy POS cart math + discounted invoice totals in the browser DOM', as
   testInfo.attach('discounted-total', { body: `expected=${fmtIQD(total)} shown=${await totalEl.textContent()}`, contentType: 'text/plain' })
 
   await page.getByRole('button', { name: 'نقدي', exact: true }).click()
-  await page.getByPlaceholder(/المبلغ المدفوع/).fill(String(total))
+  await page.getByPlaceholder(/المبلغ المستلم/).fill(String(total))
 
   const [popup] = await Promise.all([
     page.waitForEvent('popup', { timeout: 20_000 }),

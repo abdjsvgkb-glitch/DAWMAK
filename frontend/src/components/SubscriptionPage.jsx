@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import axios from '../axios.js'
+import { SUPPORT } from '../branding.js'
 
 const fmtNum = (n) => Number(n || 0).toLocaleString('en-US')
 const currency = 'د.ع'
@@ -204,7 +205,7 @@ function SubscriptionPage({ user, onUpgraded }) {
         notes: manualForm.notes || undefined,
       })
       setShowManual(false)
-      setMessage('تم استلام طلبك، سنتواصل معك لتأكيد الدفع وتفعيل الاشتراك.')
+      setMessage('تم استلام طلبك. سيتواصل الدعم لتأكيد الباقة وطريقة الدفع، وبعد التحقق من المبلغ يفعّل المشرف اشتراكك.')
     } catch (err) {
       setError('تعذر إرسال طلب الدفع اليدوي. حاول مرة أخرى.')
     } finally {
@@ -660,15 +661,16 @@ function SubscriptionPage({ user, onUpgraded }) {
         )}
       </section>
 
-      {/* ===== Manual payment request (secondary fallback) ===== */}
+      {/* ===== Manual payment request for launch ===== */}
       <section className="rounded-2xl border border-gray-200 dark:border-brand-800 bg-white dark:bg-brand-900 p-6 shadow-soft">
         {!showManual ? (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <p className="text-lg font-black text-gray-900 dark:text-white">الدفع اليدوي</p>
               <p className="text-sm text-gray-500 dark:text-gray-400 font-medium mt-1">
-                طريقة بديلة لمن لا يستطيع إتمام الدفع الإلكتروني. أرسل طلبك وسنعاود التواصل معك لتأكيد الدفع وتفعيل الاشتراك.
+                الدفع الإلكتروني غير متاح حالياً. أرسل طلبك، وسيتواصل معك الدعم لتأكيد الباقة وطريقة الدفع. بعد استلام المبلغ والتحقق منه، يفعّل المشرف الاشتراك من النظام.
               </p>
+              <a href={SUPPORT.whatsappUrl} target="_blank" rel="noreferrer" className="inline-block mt-2 text-sm font-bold text-accent-700 dark:text-accent-300">تواصل مع الدعم على واتساب: {SUPPORT.phone}</a>
             </div>
             <button
               type="button"
@@ -694,7 +696,7 @@ function SubscriptionPage({ user, onUpgraded }) {
               </button>
             </div>
             <p className="text-sm text-gray-500 dark:text-gray-400 font-medium">
-              املأ المعلومات أدناه وسيتم إرسال طلبك إلى فريق الدعم. لن يُطلب منك أي بيانات بطاقة دفع.
+              املأ المعلومات أدناه ليصل طلبك إلى الدعم. لا ترسل رقم البطاقة أو رمز التحقق؛ أكمل الدفع فقط بالطريقة التي يؤكدها لك الدعم.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

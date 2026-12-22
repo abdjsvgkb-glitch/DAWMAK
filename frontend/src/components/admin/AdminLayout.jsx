@@ -97,7 +97,7 @@ export default function AdminLayout({ user, onLogout, capabilities = {} }) {
   const renderSidebar = (mobile = false) => (
     <div className={`${mobile ? 'lg:hidden' : 'hidden lg:flex'} w-[min(80vw,280px)] lg:w-[264px] h-full flex-col bg-white text-slate-900 border-l border-slate-200 p-4`}>
       <div className="flex items-center gap-3 px-2 pb-5 border-b border-slate-100">
-        <img src="/logo.png" alt="دوامك" className="h-10 w-10 rounded-xl object-cover border border-slate-200" />
+        <img src="/dawmak-mark.svg" alt="داوماك" className="h-10 w-10 rounded-xl object-contain border border-slate-200 bg-white p-1.5" />
         <div>
           <p className="font-bold leading-tight text-slate-900">دوامك</p>
           <p className="text-[11px] text-slate-500 font-medium mt-1">مركز التحكم الإداري</p>

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="pulse" x1="16" y1="80" x2="113" y2="80" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#12B8A6"/>
+      <stop offset=".55" stop-color="#1686D9"/>
+      <stop offset="1" stop-color="#3159C9"/>
+    </linearGradient>
+  </defs>
+  <!-- An open, living pulse carries a medicine capsule forward. -->
+  <path d="M15 83h25c8 0 12-4 16-15l7-18 11 48 11-68 10 53h22" stroke="url(#pulse)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M17 65h17M22 101h17" stroke="#8CE8D5" stroke-width="6" stroke-linecap="round"/>
+  <g transform="rotate(-34 91 30)">
+    <rect x="76" y="22" width="34" height="16" rx="8" fill="#12B8A6"/>
+    <path d="M93 22v16" stroke="#F7FAFC" stroke-width="2"/>
+  </g>
+</svg>

@@ -34,7 +34,7 @@ function CaptainPortal({ user }) {
   }, []);
 
   const broadcastLocation = useCallback(async () => {
-    const active = deliveries.filter(d => d.status === 'accepted' || d.status === 'received');
+    const active = deliveries.filter(d => d.status === 'received');
     if (active.length === 0) return;
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(

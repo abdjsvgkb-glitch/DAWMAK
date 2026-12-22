@@ -191,18 +191,15 @@ function Login({ onLogin }) {
       <div className="flex-1 flex items-center justify-center p-5 sm:p-10 relative overflow-y-auto">
 
         <div className="w-full max-w-md" style={anim(0.08)}>
-          {/* Mobile brand */}
+          {/* Brand */}
           <div className="text-center mb-8" style={anim(0)}>
             <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white shadow-sm overflow-hidden mb-3 ring-1 ring-gray-200">
-              <img src="/logo.png" alt={BRAND.name} className="w-full h-full object-contain" />
+              <img src="/dawmak-mark.svg" alt={BRAND.name} className="w-full h-full object-contain p-1.5" />
             </div>
             <h1 className="text-xl font-extrabold text-gray-900 dark:text-white tracking-tight" dir="ltr">{BRAND.name}</h1>
-            <h2 className="mt-2 text-gray-600 dark:text-gray-400 text-sm font-semibold">
-              {isRegister ? 'إنشاء حساب جديد' : 'مرحباً بك في DAWMAK'}
-            </h2>
           </div>
 
-          {/* Desktop welcome */}
+          {/* One welcome heading keeps the login screen clear on every width. */}
           <div className="mb-7">
             <h2 className="text-2xl font-black text-gray-900 dark:text-white mb-1.5">
               {isRegister ? 'إنشاء حساب جديد' : 'مرحباً بك في DAWMAK'}
@@ -498,7 +495,7 @@ function Login({ onLogin }) {
           {/* Logo */}
           <div style={anim(0)}>
             <img
-              src="/logo.png"
+              src="/dawmak-mark.svg"
               alt={BRAND.name}
               className="rounded-2xl ring-2 ring-white/15 mb-8 shadow-2xl object-contain"
               style={{ width: 72, height: 72 }}

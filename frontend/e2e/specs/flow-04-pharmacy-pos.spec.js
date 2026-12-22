@@ -32,7 +32,7 @@ test('pharmacy POS: search product, complete a cash sale', async ({ page }, test
 
     // cash payment
     await page.getByRole('button', { name: 'نقدي', exact: true }).click()
-    await page.getByPlaceholder(/المبلغ المدفوع/).fill('100')
+    await page.getByPlaceholder(/المبلغ المستلم/).fill('100')
     await page.getByRole('button', { name: /إتمام البيع/ }).click()
 
     await expect(page.getByText('تمت عملية البيع بنجاح')).toBeVisible({ timeout: 25_000 })

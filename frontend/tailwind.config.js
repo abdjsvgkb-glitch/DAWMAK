@@ -10,7 +10,7 @@ export default {
       colors: {
         // DAWMAK Design System
         // brand   = deep navy base (sidebar, primary chrome)
-        // accent  = BLUE primary actions / links / active states
+        // accent  = DAWMAK cobalt blue primary actions / links / active states
         // success = emerald positive / health states
         // warning = amber attention (limited accent)
         brand: {
@@ -19,9 +19,9 @@ export default {
           800: '#0f2740', 900: '#0a1b30', 950: '#060f1d',
         },
         accent: {
-          50: '#edf6f1', 100: '#d8eade', 200: '#b7d8c4', 300: '#8ebfa4',
-          400: '#61a17f', 500: '#3b8764', 600: '#26765d', 700: '#1e604c',
-          800: '#194d3e', 900: '#153d33',
+          50: '#eff4ff', 100: '#dde8ff', 200: '#c2d5ff', 300: '#9bb9ff',
+          400: '#7199f4', 500: '#5278e2', 600: '#3159c9', 700: '#2949ad',
+          800: '#243c8a', 900: '#1f326f',
         },
         success: {
           50: '#ecfdf5', 100: '#d1fae5', 200: '#a7f3d0', 300: '#6ee7b7',

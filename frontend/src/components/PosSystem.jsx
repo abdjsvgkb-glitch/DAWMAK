@@ -360,7 +360,7 @@ function PosSystem({ user, usdRate, setUsdRate }) {
       <div class="invoice-wrapper">
         <div class="header">
           <span class="header-logo-wrap">
-            <img class="mini-logo" src="/logo.png" alt="DAWMAK" />
+            <img class="mini-logo" src="/dawmak-mark.svg" alt="DAWMAK" />
             <span class="brand-col">
               <span class="brand">DAWMAK</span>
               <a class="brand-site" href="https://dawmak.com" target="_blank">DAWMAK.COM</a>

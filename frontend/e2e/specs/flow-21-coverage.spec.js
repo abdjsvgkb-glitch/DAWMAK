@@ -474,7 +474,7 @@ test('INC/G: subscription UI price matches payments row and layout at 375/768/14
   await page.getByRole('heading', { name: smartPlan.name, exact: true }).waitFor({ timeout: 15_000 })
 
   // find the monthly price inside the plan-10 card and normalize commas
-  const card = page.locator('div.rounded-3xl', { has: page.getByRole('heading', { name: smartPlan.name, exact: true }) }).first()
+  const card = page.locator('div.rounded-2xl', { has: page.getByRole('heading', { name: smartPlan.name, exact: true }) }).first()
   const priceText = (await card.innerText()).match(/\d[\d,]*/)?.[0]
   const uiPrice = Number(priceText.replace(/,/g, ''))
 

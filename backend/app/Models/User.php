@@ -23,6 +23,7 @@ class User extends Authenticatable
         'phone',
         'store_name',
         'business_address',
+        'default_profit_markup',
         'store_color',
         'min_order_amount',
         'store_banner_url',
@@ -44,6 +45,7 @@ class User extends Authenticatable
         'last_login' => 'datetime',
         'password' => 'hashed',
         'min_order_amount' => 'float',
+        'default_profit_markup' => 'float',
         'location_lat' => 'float',
         'location_lng' => 'float',
     ];

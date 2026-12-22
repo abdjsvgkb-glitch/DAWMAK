@@ -17,6 +17,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [amountPaid, setAmountPaid] = useState('')
   const [discountPercent, setDiscountPercent] = useState(0)
+  const [showProfitNumbers, setShowProfitNumbers] = useState(false)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [lowStockAlerts, setLowStockAlerts] = useState([])
@@ -71,6 +72,13 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
         }
       }
     } catch {}
+  }, [])
+
+  useEffect(() => {
+    const desktop = window.matchMedia && window.matchMedia('(min-width: 768px) and (pointer: fine)').matches
+    if (!desktop) return undefined
+    const timer = window.setTimeout(() => manualBarcodeInputRef.current?.focus(), 250)
+    return () => window.clearTimeout(timer)
   }, [])
 
   const fetchItems = async () => {
@@ -209,6 +217,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
         product_name: batch.product?.name || batch.name || 'منتج',
         qty: 1,
         price,
+        cost_price: Number(batch.cost_price) || 0,
         bonus: batch.bonus || null,
         batch_number: batch.batch_number,
         expiry_date: batch.expiry_date,
@@ -223,6 +232,9 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
 
   // Per-unit unit price = base price × multiplier.
   const unitPrice = (c) => c.price * unitFactor(c)
+  const unitCost = (c) => (Number(c.cost_price) || 0) * unitFactor(c)
+  const lineCost = (c) => unitCost(c) * (c.qty + bonusCountFor(c))
+  const lineProfitAfterDiscount = (c) => unitPrice(c) * c.qty * (1 - (Number(discountPercent) || 0) / 100) - lineCost(c)
 
   // Base pieces that must be decremented from stock for a cart line.
   const baseQty = (c) => (c.qty || 0) * unitFactor(c)
@@ -247,7 +259,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
   const total = subtotal - discountVal
   const safeUsdRate = usdRate || 1
   const totalIQD = total * safeUsdRate
-  const paidNum = parseFloat(amountPaid) || 0
+  const paidNum = paymentMethod === 'cash' && amountPaid === '' ? total : (parseFloat(amountPaid) || 0)
   const dueAmount = Math.max(0, total - paidNum)
   const changeDue = Math.max(0, paidNum - total)
 
@@ -267,7 +279,9 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
   const submitOrder = async () => {
     if (cart.length === 0) return setMessage('أضف منتجات للسلة أولاً.')
     if (paymentMethod !== 'cash' && !selectedClient) return setMessage('اختر عميل للدفع بالآجل أو الجزئي.')
-    if (paymentMethod === 'cash' && paidNum <= 0) return setMessage('أدخل المبلغ المدفوع.')
+    if (paymentMethod === 'cash' && paidNum + 0.01 < total) return setMessage('المبلغ المستلم أقل من الإجمالي. إذا الزبون سيدفع الباقي لاحقاً، اختر «جزئي».')
+    if (paymentMethod === 'partial' && paidNum <= 0) return setMessage('أدخل المبلغ الذي استلمته الآن، أو اختر «آجل» إذا ما استلمت شيئاً.')
+    if (paymentMethod === 'partial' && paidNum >= total) return setMessage('المبلغ يغطي الفاتورة. اختر «نقدي» لإتمام البيع.')
 
     setLoading(true); setMessage('')
     // same reference on retry/sync, so the server records the sale once
@@ -293,6 +307,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
       setCustomerPhone('')
       setAmountPaid('')
       setDiscountPercent(0)
+      setShowProfitNumbers(false)
       setMessage('✅ تمت عملية البيع بنجاح.')
       printReceipt(order)
       fetchItems()
@@ -455,9 +470,9 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
             <div className="flex gap-2">
               <input ref={manualBarcodeInputRef} value={manualBarcode} onChange={(e) => setManualBarcode(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && manualBarcode.trim()) { searchByBarcode(manualBarcode.trim()); setManualBarcode('') } }}
-                placeholder="الباركود يدوياً... (F3)" className="input min-w-0" dir="ltr" />
+                placeholder="امسح هنا بالماسح USB أو اكتب الباركود (F3)" aria-label="حقل قارئ الباركود" className="input min-w-0" dir="ltr" />
               <button type="button" onClick={() => { if (manualBarcode.trim()) { searchByBarcode(manualBarcode.trim()); setManualBarcode('') } }}
-                className="btn-outline btn-md shrink-0">مسح</button>
+                className="btn-outline btn-md shrink-0">إضافة</button>
             </div>
             <button type="button" onClick={() => setShowCameraScanner(true)} title="مسح بالكاميرا (F4)" className="btn-success btn-md">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9zM15 13a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
@@ -468,11 +483,20 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
           <div className="flex flex-wrap items-center gap-3 mt-2.5 text-xs text-gray-400 dark:text-gray-500">
             <span className="flex items-center gap-1.5">
               <span className={`w-2 h-2 rounded-full ${scanning ? 'bg-success-500 animate-pulse' : 'bg-gray-300 dark:bg-gray-600'}`} />
-              {scanning ? 'الماسح يعمل... جارٍ البحث' : 'الماسح الضوئي (USB) تلقائي'}
+              {scanning ? 'الماسح يعمل... جارٍ البحث' : 'جاهز للماسح USB عند التركيز على حقل الباركود'}
             </span>
             <span className="w-1 h-1 rounded-full bg-gray-300 dark:bg-gray-600" />
             <span className="hidden sm:inline">اختصارات: F2 بحث، F3 باركود، F4 كاميرا، Esc مسح السلة</span>
           </div>
+          <details className="mt-3 rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-2 text-sm">
+            <summary className="cursor-pointer font-bold text-gray-700 dark:text-gray-200">طريقة البيع خطوة بخطوة</summary>
+            <ol className="mt-2 space-y-1 pr-5 list-decimal text-xs leading-6 text-gray-600 dark:text-gray-300">
+              <li>امسح الباركود في الحقل المخصص، أو ابحث باسم الدواء واضغط على المنتج.</li>
+              <li>راجع الكمية والسعر في الفاتورة. يظهر الربح والتكلفة بعد الضغط على «إظهار الربح»؛ أخفهما قبل تدوير الشاشة للزبون.</li>
+              <li>اختر نقدي أو آجل أو جزئي. للآجل أو الجزئي اختر العميل أولاً.</li>
+              <li>راجع الخصم والمبلغ، ثم اضغط «إتمام البيع». تطبع الفاتورة بعد نجاح العملية.</li>
+            </ol>
+          </details>
         </div>
 
         {message && (
@@ -556,6 +580,9 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
               الفاتورة الحالية
             </h3>
             <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setShowProfitNumbers((value) => !value)} className="btn-outline btn-xs" aria-pressed={showProfitNumbers} title={showProfitNumbers ? 'إخفاء التكلفة والربح عن الزبون' : 'إظهار التكلفة والربح للمدير'}>
+                {showProfitNumbers ? 'إخفاء الربح' : 'إظهار الربح'}
+              </button>
               <span className="badge badge-neutral">{cartQtySum} قطعة</span>
               {cart.length > 0 && (
                 <button onClick={() => setCart([])} className="text-gray-300 hover:text-red-500 transition-colors" title="مسح السلة (Esc)">
@@ -571,6 +598,15 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-semibold text-gray-900 dark:text-white truncate">{c.product_name}</div>
                   <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">{fmtIQD(unitPrice(c), safeUsdRate)} × {c.qty} <span className="text-gray-400">= {fmtIQD(unitPrice(c) * c.qty, safeUsdRate)}</span></div>
+                  {Number(discountPercent) > 0 && <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">للوحدة بعد الخصم: {fmtIQD(unitPrice(c) * (1 - Number(discountPercent) / 100), safeUsdRate)}</div>}
+                  {showProfitNumbers && (
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-semibold" aria-live="polite">
+                      <span className="text-gray-500 dark:text-gray-400">التكلفة: {fmtIQD(lineCost(c), safeUsdRate)}</span>
+                      <span className={lineProfitAfterDiscount(c) < 0 ? 'text-red-700 dark:text-red-300' : 'text-success-700 dark:text-success-300'}>
+                        {lineProfitAfterDiscount(c) < 0 ? 'خسارة' : 'ربح'} بعد الخصم: {fmtIQD(lineProfitAfterDiscount(c), safeUsdRate)}
+                      </span>
+                    </div>
+                  )}
                   {c.units && c.units.length > 0 && (
                     <div className="mt-1 flex items-center gap-1">
                       <select
@@ -626,6 +662,15 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
               <span className="font-bold text-gray-900 dark:text-white">الإجمالي</span>
               <span className="text-2xl font-black text-accent-700 dark:text-accent-300">{fmtIQD(total, safeUsdRate)}</span>
             </div>
+            {showProfitNumbers && cart.length > 0 && (
+              <div className="flex justify-between border-t border-dashed border-gray-200 dark:border-gray-700 pt-2 text-sm font-bold">
+                <span className="text-gray-600 dark:text-gray-300">ربح إجمالي متوقع بعد الخصم</span>
+                {(() => {
+                  const profit = cart.reduce((sum, c) => sum + lineProfitAfterDiscount(c), 0)
+                  return <span className={profit < 0 ? 'text-red-700 dark:text-red-300' : 'text-success-700 dark:text-success-300'}>{fmtIQD(profit, safeUsdRate)}</span>
+                })()}
+              </div>
+            )}
           </div>
 
           {/* Payment */}
@@ -634,7 +679,7 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
               <span className="text-xs font-bold text-gray-500 dark:text-gray-400 block mb-1.5">طريقة الدفع</span>
               <div className="grid grid-cols-3 gap-2">
                 {[['cash', 'نقدي', 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1'], ['credit', 'آجل', 'M3 10h18M7 14h1m4 0h1m-7 3h12a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z'], ['partial', 'جزئي', 'M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-5.13a4 4 0 11-8 0 4 4 0 018 0zm6 3a4 4 0 10-8 0 4 4 0 008 0z']].map(([val, label, ic]) => (
-                  <button key={val} type="button" onClick={() => setPaymentMethod(val)}
+                  <button key={val} type="button" onClick={() => { setPaymentMethod(val); setAmountPaid('') }}
                     className={`py-2.5 rounded-xl border text-sm font-bold transition-all ${paymentMethod === val ? 'bg-accent-600 border-accent-600 text-white shadow-sm' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-accent-300'}`}>
                     {label}
                   </button>
@@ -643,8 +688,8 @@ export default function PharmacyPos({ user, usdRate, setUsdRate }) {
             </div>
 
             {paymentMethod !== 'credit' && (
-              <input type="number" value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)}
-                placeholder={`المبلغ المدفوع (د.ع) ${paymentMethod === 'partial' ? '— سيُحسب المتبقي تلقائياً' : ''}`} className="input" />
+              <input type="number" min="0" value={amountPaid || (paymentMethod === 'cash' && total > 0 ? String(Math.round(total)) : '')} onChange={(e) => setAmountPaid(e.target.value)}
+                placeholder={paymentMethod === 'partial' ? 'المبلغ المستلم الآن (د.ع)' : 'المبلغ المستلم (د.ع)'} className="input" />
             )}
 
             {/* Customer fields: only for Credit / Partial */}
